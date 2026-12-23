@@ -1,0 +1,17 @@
+# Secretos
+.env
+*.p8
+*.p12
+*.mobileprovision
+
+# Servidor
+node_modules/
+
+# iOS: todo esto lo genera XcodeGen a partir de ios/project.yml
+ios/*.xcodeproj/
+ios/**/Info.plist
+ios/**/*.entitlements
+.build/
+DerivedData/
+build/
+__pycache__/

@@ -1,0 +1,67 @@
+# Todo el servidor. Las claves salen de .env, que se crea con setup.sh.
+name: dnw
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: dnw
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?corré setup.sh}
+    volumes: [db:/var/lib/postgresql]
+    healthcheck:
+      # Por TCP: mientras se crea la base, PostgreSQL solo escucha por el socket local.
+      test: pg_isready -h 127.0.0.1 -U postgres
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  files:
+    image: dxflrs/garage:v2.6.0
+    command: /garage server --single-node --default-bucket
+    environment:
+      GARAGE_RPC_SECRET: ${FILES_RPC_SECRET:?corré setup.sh}
+      GARAGE_DEFAULT_BUCKET: dnw
+      GARAGE_DEFAULT_ACCESS_KEY: ${FILES_ACCESS_KEY:?corré setup.sh}
+      GARAGE_DEFAULT_SECRET_KEY: ${FILES_SECRET_KEY:?corré setup.sh}
+    volumes:
+      - ./server/garage.toml:/etc/garage.toml:ro
+      - files:/data
+    restart: unless-stopped
+
+  migrate:
+    build: server
+    image: dnw-server
+    command: bun src/migrate.ts
+    environment:
+      DATABASE_URL: postgres://postgres:${DB_OWNER_PASSWORD}@db/dnw
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?corré setup.sh}
+    depends_on:
+      db: { condition: service_healthy }
+
+  server:
+    build: server
+    image: dnw-server
+    init: true
+    environment:
+      DATABASE_URL: postgres://app:${DB_APP_PASSWORD}@db/dnw
+      FILES_ENDPOINT: http://files:3900
+      FILES_BUCKET: dnw
+      FILES_ACCESS_KEY: ${FILES_ACCESS_KEY}
+      FILES_SECRET_KEY: ${FILES_SECRET_KEY}
+      APP_BUNDLE_ID: io.github.niiihuel.dnw
+      APNS_TEAM_ID: ${APNS_TEAM_ID:?corré setup.sh}
+      APNS_KEY_ID: ${APNS_KEY_ID:?corré setup.sh}
+      APNS_KEY_BASE64: ${APNS_KEY_BASE64:?corré setup.sh}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      files: { condition: service_started }
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:3000/health
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
+    restart: unless-stopped
+
+volumes:
+  db:
+  files:
