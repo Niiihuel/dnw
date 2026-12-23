@@ -26,6 +26,18 @@ private final class Bitmap {
     }
 }
 
+extension Sketchpad {
+    /// Agranda y gira lo elegido según cómo se movió la línea entre dos puntos: dos dedos, o el centro y la manija.
+    public func transform(from before: [CGPoint], to now: [CGPoint]) {
+        func line(_ points: [CGPoint]) -> (length: Double, angle: Double) {
+            let (x, y) = (Double(points[1].x - points[0].x), Double(points[1].y - points[0].y))
+            return (hypot(x, y), atan2(y, x))
+        }
+        let (was, new) = (line(before), line(now))
+        transform(scale: new.length / max(was.length, 1), angle: new.angle - was.angle)
+    }
+}
+
 /// Donde se dibuja con el dedo. Es cuadrado, y transparente: el papel va atrás.
 public struct SketchCanvas: UIViewRepresentable {
     private let pad: Sketchpad
@@ -78,7 +90,7 @@ private final class SketchView: UIView {
                 pad.select(x: place.x / bounds.width, y: place.y / bounds.width)
                 isDragging = false
             }
-            moving += touches.map { ($0, $0.location(in: self)) }
+            moving += touches.map { (touch: $0, at: $0.location(in: self)) }
         } else {
             drawing = (first, first.timestamp)
             pad.begin()
@@ -139,19 +151,14 @@ private final class SketchView: UIView {
             pad.beginMoving()
         }
         for index in moving.indices { moving[index].at = now[index] }
-        if now.count > 1 {
-            let (was, turned) = (vector(before), vector(now))
-            pad.transform(scale: hypot(turned.dx, turned.dy) / max(hypot(was.dx, was.dy), 1), angle: atan2(turned.dy, turned.dx) - atan2(was.dy, was.dx))
-        }
-        let count = CGFloat(now.count)
-        pad.move(
-            x: zip(before, now).reduce(0) { $0 + $1.1.x - $1.0.x } / count / bounds.width,
-            y: zip(before, now).reduce(0) { $0 + $1.1.y - $1.0.y } / count / bounds.width
-        )
+        if now.count > 1 { pad.transform(from: before, to: now) }
+        let (old, new) = (middle(before), middle(now))
+        pad.move(x: Double((new.x - old.x) / bounds.width), y: Double((new.y - old.y) / bounds.width))
     }
 
-    private func vector(_ points: [CGPoint]) -> CGVector {
-        CGVector(dx: points[1].x - points[0].x, dy: points[1].y - points[0].y)
+    private func middle(_ points: [CGPoint]) -> CGPoint {
+        let count = CGFloat(points.count)
+        return CGPoint(x: points.map(\.x).reduce(0, +) / count, y: points.map(\.y).reduce(0, +) / count)
     }
 }
 

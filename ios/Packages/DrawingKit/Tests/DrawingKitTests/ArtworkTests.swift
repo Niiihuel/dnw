@@ -96,11 +96,11 @@ private func line(_ count: Int = 5, seconds: Double = 1, brush: Stroke.Brush = .
 
     @Test func aDrawingBecomesAStickerThatFillsItsSquare() throws {
         let corner = Stroke(brush: .marker, color: "#000000", width: 0.01, points: [.init(x: 0.8, y: 0.7), .init(x: 0.9, y: 0.75)])
-        let sticker = try #require(Sticker(from: Artwork([.stroke(corner)])))
+        let sticker = try #require(Sticker(tracing: Artwork([.stroke(corner)])))
         let points = sticker.strokes[0].points
         #expect(abs((points[0].x + points[1].x) / 2 - 0.5) < 1e-9 && abs((points[0].y + points[1].y) / 2 - 0.5) < 1e-9)
         #expect(abs(points[1].x - points[0].x - 1 / 1.14) < 1e-9 && sticker.strokes[0].width > 0.08)
-        #expect(Sticker(from: Artwork([.text(Caption("hola", color: "#000000"))])) == nil)
-        #expect(Sticker(from: Artwork([.stroke(line(1))]))!.strokes[0].width < 1)
+        #expect(Sticker(tracing: Artwork([.text(Caption("hola", color: "#000000"))])) == nil)
+        #expect(Sticker(tracing: Artwork([.stroke(line(1))]))!.strokes[0].width < 1)
     }
 }

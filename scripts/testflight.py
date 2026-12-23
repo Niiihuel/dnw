@@ -30,7 +30,7 @@ PIECES = {
     f"{APP}.notificationservice": [GROUPS],
 }
 SECRETS = ("APPLE_TEAM_ID", "IOS_DISTRIBUTION_P12_BASE64", "IOS_DISTRIBUTION_P12_PASSWORD",
-           "APP_STORE_CONNECT_KEY_ID", "APP_STORE_CONNECT_ISSUER_ID", "APP_STORE_CONNECT_PRIVATE_KEY_BASE64", "DNW_SERVER")
+           "APP_STORE_CONNECT_KEY_ID", "APP_STORE_CONNECT_ISSUER_ID", "APP_STORE_CONNECT_PRIVATE_KEY_BASE64")
 # Los programas que se llaman desde acá no necesitan los secretos.
 ENV = {name: value for name, value in os.environ.items() if name not in SECRETS}
 
@@ -207,10 +207,11 @@ def release(folder, keychain, identity, profiles):
 def main(action):
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Este programa cambia el llavero del sistema: corre solo en GitHub Actions.")
-    absent = [name for name in SECRETS if not os.environ.get(name, "").strip()]
+    needed = SECRETS + (("DNW_SERVER",) if action == "release" else ())
+    absent = [name for name in needed if not os.environ.get(name, "").strip()]
     if absent:
         raise SystemExit("✗ Faltan estos secretos en GitHub (Settings → Secrets and variables → Actions): " + ", ".join(absent))
-    if not re.fullmatch(r"https://[^/\s]+", os.environ["DNW_SERVER"]):
+    if action == "release" and not re.fullmatch(r"https://[^/\s]+", os.environ["DNW_SERVER"]):
         raise SystemExit("✗ DNW_SERVER tiene que ser la dirección https del servidor, sin barra al final.")
     folder = Path(os.environ["RUNNER_TEMP"])
     p12, key = folder / "certificate.p12", folder / f"AuthKey_{os.environ['APP_STORE_CONNECT_KEY_ID']}.p8"

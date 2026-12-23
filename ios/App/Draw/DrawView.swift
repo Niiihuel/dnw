@@ -72,7 +72,7 @@ struct DrawView: View {
         problem = nil
         Task {
             do {
-                let (document, preview) = try await package(pad.artwork)
+                let (document, preview) = try await pack(pad.artwork)
                 try space.send(document: document, preview: preview)
                 space.draft = nil
                 dismiss()
@@ -100,7 +100,7 @@ struct DrawView: View {
 
 // Pintar y comprimir tarda: afuera del hilo de la pantalla.
 @concurrent
-private func package(_ artwork: Artwork) async throws -> (document: Data, preview: Data) {
+private func pack(_ artwork: Artwork) async throws -> (document: Data, preview: Data) {
     guard let preview = Painter.preview(of: artwork) else { throw CocoaError(.fileWriteUnknown) }
     return (try artwork.data(), preview)
 }
@@ -183,9 +183,7 @@ private struct SelectionFrame: View {
             last = point
             return pad.beginMoving()
         }
-        let before = CGVector(dx: last.x - center.x, dy: last.y - center.y)
-        let now = CGVector(dx: point.x - center.x, dy: point.y - center.y)
-        pad.transform(scale: hypot(now.dx, now.dy) / max(hypot(before.dx, before.dy), 1), angle: atan2(now.dy, now.dx) - atan2(before.dy, before.dx))
+        pad.transform(from: [center, last], to: [center, point])
         self.last = point
     }
 }
@@ -306,10 +304,10 @@ private struct StickerTray: View {
         .padding(.horizontal, -16)
         .task {
             let faces = [space.me, space.partner].compactMap { $0?.profile?.face }
-            own = faces.compactMap { try? Artwork(data: $0) }.compactMap(Sticker.init(from:))
+            own = faces.compactMap { try? Artwork(data: $0) }.compactMap { Sticker(tracing: $0) }
             for drawing in space.drawings.prefix(6) {
                 // Sin conexión aparecen solo los que ya estaban en el teléfono.
-                guard let data = try? await space.document(of: drawing), let sticker = (try? Artwork(data: data)).flatMap(Sticker.init(from:)) else { continue }
+                guard let data = try? await space.document(of: drawing), let sticker = (try? Artwork(data: data)).flatMap { Sticker(tracing: $0) } else { continue }
                 own.append(sticker)
             }
         }

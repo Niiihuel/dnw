@@ -50,9 +50,8 @@ public struct CoupleView: View, Animatable {
         GeometryReader { proxy in
             let scale = proxy.size.width / layout.size.width
             ZStack {
-                ForEach([-1.0, 1.0], id: \.self) { side in
-                    half(side, scale: scale)
-                }
+                half(-1, scale: scale)
+                half(1, scale: scale)
             }
         }
         .aspectRatio(layout.size, contentMode: .fit)
@@ -60,8 +59,9 @@ public struct CoupleView: View, Animatable {
     }
 
     @ViewBuilder
-    private func half(_ side: Double, scale: CGFloat) -> some View {
+    private func half(_ side: CGFloat, scale: CGFloat) -> some View {
         let isMe = side < 0
+        let distance = CGFloat(distance)
         let profile = isMe ? me : partner
         let away = layout.near + distance * (layout.far - layout.near)
         let split = distance * layout.split
@@ -69,27 +69,26 @@ public struct CoupleView: View, Animatable {
         let end = layout.heartHalf + split + layout.gap
         let x = layout.center.x + side * away
         let top = layout.center.y - layout.radius - layout.dot
-        let place = { (x: CGFloat, y: CGFloat) in CGPoint(x: x * scale, y: y * scale) }
 
         // Cuando casi se tocan ya no hay camino que mostrar.
         if away > end + 2 {
             Trail(
-                from: place(x, top), to: place(layout.center.x + side * end, heartY),
-                bend: place(x - side * (away - end) * 0.4, heartY), dot: layout.dot * scale, step: layout.step * scale
+                from: CGPoint(x: x * scale, y: top * scale), to: CGPoint(x: (layout.center.x + side * end) * scale, y: heartY * scale),
+                bend: CGPoint(x: (x - side * (away - end) * 0.4) * scale, y: heartY * scale), dot: layout.dot * scale, step: layout.step * scale
             )
             .foregroundStyle(.white)
         }
         FaceView(profile, isMe: isMe)
             .frame(width: 2 * layout.radius * scale)
-            .rotationEffect(.degrees(-side * 10 * pow(1 - distance, 5)))
+            .rotationEffect(.degrees(Double(-side * 10 * pow(1 - distance, 5))))
             .opacity(isMe ? 1 : presence)
-            .position(place(x, layout.center.y))
+            .position(x: x * scale, y: layout.center.y * scale)
         Image(decorative: isMe ? "heartLeft" : "heartRight", bundle: .module)
             .resizable()
             .frame(width: layout.heartSize * scale, height: layout.heartSize * scale)
             .foregroundStyle(Color(hex: profile?.color ?? Palette.faces[isMe ? 0 : 1]))
             .opacity(isMe ? 1 : presence)
-            .position(place(layout.center.x + side * split, heartY))
+            .position(x: (layout.center.x + side * split) * scale, y: heartY * scale)
     }
 }
 

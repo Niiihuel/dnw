@@ -307,7 +307,7 @@ private struct NoticesPage: View {
     var body: some View {
         Page(title: "Que no se te pase", detail: "Te avisamos cuando te llega un dibujo, y nada más.") {
             LastDrawingCard(
-                image: Painter.preview(of: .sample, pixels: 600).flatMap(UIImage.init), author: nil, caption: Text("recién"), isWide: false
+                image: Painter.preview(of: .sample, pixels: 600).flatMap { UIImage(data: $0) }, author: nil, caption: Text("recién"), isWide: false
             )
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: 260)

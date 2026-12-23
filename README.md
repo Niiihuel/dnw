@@ -7,9 +7,12 @@ App de iPhone para dos personas, con servidor propio. Está en desarrollo.
 | `ios/App` | La app |
 | `ios/Widgets` | Los widgets |
 | `ios/NotificationService` | Procesa cada aviso antes de que se muestre |
-| `ios/Packages/CoreKit` | Lo que comparten las tres |
+| `ios/Packages/CoreKit` | El espacio, el cifrado y la cola de envíos |
+| `ios/Packages/DrawingKit` | El formato de los dibujos, el lienzo y la repetición |
+| `ios/Packages/DesignKit` | Colores, letra, ilustraciones y la tarjeta del widget |
+| `ios/UITests` | Recorre la app en el simulador y saca capturas |
 | `server` | Bun, Elysia, PostgreSQL y Garage (archivos) |
-| `scripts` | Proyecto de Xcode, firma y capturas |
+| `scripts` | Pruebas, proyecto de Xcode y firma |
 
 Necesita iOS 26. No hace falta una Mac: compila, firma y sube a TestFlight desde GitHub Actions.
 
@@ -18,12 +21,16 @@ Necesita iOS 26. No hace falta una Mac: compila, firma y sube a TestFlight desde
 ```sh
 cd server && bun install && bun run check && bun run test    # servidor (necesita Docker)
 python3 -m unittest discover -s scripts                      # firma
-
-# CoreKit, en Linux
-docker run --rm -v "$PWD/ios/Packages/CoreKit:/src:ro" -w /src swift:6.4 swift test --scratch-path /tmp/build
+bash scripts/test-client.sh                                  # dos teléfonos contra el servidor, en Linux (necesita Docker)
 ```
 
 La app se compila en cada push mientras el repo es público. Con el repo privado, los minutos de Mac descuentan del plan de GitHub y se compila a mano, en **Actions → CI → Run workflow**. Las capturas del simulador quedan en la corrida.
+
+## Qué ve el servidor
+
+Los nombres, las caras, las fechas y los dibujos se cifran en el teléfono con una clave que el servidor no tiene. Lo que sí sabe: que hay dos personas, cuándo se manda cada dibujo, cuánto pesa y si gustó.
+
+La clave pasa de un teléfono al otro envuelta con el código de 8 símbolos, que vence a los 10 minutos y se usa una sola vez. Para volver a entrar hay una llave de 24 símbolos, que cada uno guarda.
 
 ## Puesta en marcha
 
@@ -39,40 +46,27 @@ La app se compila en cada push mientras el repo es público. Con el repo privado
    | `IOS_DISTRIBUTION_P12_PASSWORD` | Su contraseña |
    | `APP_STORE_CONNECT_KEY_ID` y `APP_STORE_CONNECT_ISSUER_ID` | De la clave de API de App Store Connect |
    | `APP_STORE_CONNECT_PRIVATE_KEY_BASE64` | El archivo de esa clave: `base64 -w0 AuthKey_….p8` |
+   | `DNW_SERVER` | La dirección `https` del servidor (paso 2) |
 
 3. Corré **Actions → TestFlight → revisar**. Crea los tres identificadores y dice qué falta.
 4. Abrí cada identificador, **App Groups → Configure**, y marcá el grupo. La API de Apple no permite hacerlo sola.
 5. En [App Store Connect](https://appstoreconnect.apple.com/apps), creá la app con el identificador `io.github.niiihuel.dnw`. El nombre de la ficha tiene que ser único en la tienda; en el teléfono siempre dice "dnw".
 6. En **Usuarios y acceso**, invitá a la otra persona con el rol Marketing y acceso solo a esta app. En **TestFlight**, creá un grupo interno con la distribución automática activada y agregá a los dos.
-7. Corré **Actions → TestFlight → subir**.
+7. Seguí con el servidor: la app necesita su dirección antes de subir.
 
 ### 2. Servidor
 
 1. En [Keys](https://developer.apple.com/account/resources/authkeys/list), creá una clave de Apple Push Notifications service para el entorno Production y descargá el `.p8`. Se descarga una sola vez.
-2. Creá `.env` y levantá todo:
+2. Elegí por qué dirección `https` se va a ver el servidor. Tiene que apuntar al puerto 8420 de esta máquina, que no acepta conexiones de afuera. Sin dominio propio sirve [Tailscale Funnel](https://tailscale.com/kb/1223/funnel).
+3. Creá `.env` y levantá todo:
 
    ```sh
-   bash setup.sh ~/Descargas/AuthKey_XXXXXXXXXX.p8 <Team ID>
+   bash setup.sh ~/Descargas/AuthKey_XXXXXXXXXX.p8 <Team ID> https://<dirección>
    docker compose up --detach --build --wait
    ```
 
-### 3. Aviso de prueba
+4. Cargá la misma dirección en el secreto `DNW_SERVER` de GitHub y corré **Actions → TestFlight → subir**. La app queda apuntando a ese servidor.
 
-1. En cada teléfono, abrí la app, permití los avisos y poné el widget "Último aviso" en la pantalla de inicio.
-2. Volvé a la app y tocá **Compartir el código de este teléfono**.
-3. Mandá el aviso con los dos códigos:
+### 3. Entrar
 
-   ```sh
-   docker compose exec server bun src/test-push.ts <código> <código>
-   ```
-
-Está bien si en los dos dice "Llegó en … segundos" y el widget muestra la hora del aviso. Si dice que la extensión no corrió, falló la firma de `NotificationService`.
-
-Para medir los widgets durante dos días, un aviso en silencio por hora (más seguido se acaba el cupo diario de iOS):
-
-```sh
-docker compose run --detach --name medicion server bun src/test-push.ts --every 60 --times 48 <código> <código>
-docker logs medicion    # lo que contestó Apple
-```
-
-La app cuenta cuántos llegaron y cuántos tomó el widget en menos de 5 minutos. La meta es 9 de cada 10.
+La primera persona toca **Crear nuestro espacio**; la segunda, **Tengo un código**. Después de eso el servidor no acepta a nadie más.

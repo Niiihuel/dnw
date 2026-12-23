@@ -5,7 +5,7 @@ extension Sticker {
     public static let builtIn = load("stickers").map { Sticker($0) }
 
     /// Uno hecho con los trazos de un dibujo, centrado y del mayor tamaño que entre. `nil` si no tiene trazos.
-    public init?(from artwork: Artwork) {
+    public init?(tracing artwork: Artwork) {
         let strokes = artwork.strokes
         let points = strokes.filter { $0.brush != .eraser }.flatMap(\.points)
         guard let left = points.map(\.x).min(), let right = points.map(\.x).max(),
