@@ -23,12 +23,7 @@ docker run -d --init --name "$name-server" --network "$name" --network-alias ser
   -e APP_BUNDLE_ID=x -e APNS_TEAM_ID=x -e APNS_KEY_ID=x -e APNS_KEY_BASE64="$APNS_KEY_BASE64" dnw-server >/dev/null
 for _ in $(seq 120); do docker exec "$name-server" wget -qO /dev/null http://127.0.0.1:3000/health 2>/dev/null && break; sleep 0.25; done
 
-# Lo compilado queda en un volumen: la segunda vez tarda segundos. Los dibujos no usan el servidor: se prueban a la vez.
+# Lo compilado queda en un volumen: la segunda vez tarda segundos.
 wait $image || true
-docker run --rm --network "$name" --memory 3500m -e DNW_SERVER=http://server:3000 -v "$PWD/ios/Packages:/src:ro" -v dnw-swift:/work swift:6.4 bash -c '
-  cp -a /src/. /work/ && cd /work
-  (cd DrawingKit && swift test --jobs 2) >/tmp/dibujos.log 2>&1 & drawings=$!
-  (cd CoreKit && swift test --jobs 4); core=$?
-  wait $drawings; drawn=$?
-  cat /tmp/dibujos.log
-  exit $((core | drawn))' || { docker logs --tail 30 "$name-server"; exit 1; }
+docker run --rm --network "$name" --memory 3500m -e DNW_SERVER=http://server:3000 -v "$PWD/ios/Packages:/src:ro" -v "$PWD/scripts:/scripts:ro" -v dnw-swift:/work swift:6.4 \
+  bash -c 'cp -a /src/. /work/ && bash /scripts/test-packages.sh /work --jobs 3' || { docker logs --tail 30 "$name-server"; exit 1; }

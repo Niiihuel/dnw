@@ -46,10 +46,8 @@ jobs:
       - run: bash scripts/mac-server.sh
       # Con el cifrado y la pintura de Apple, que en Linux son otros. Conseguir una Mac puede tardar: si algo falla, igual se prueba el resto.
       - if: ${{ !cancelled() }}
-        run: swift test --package-path ios/Packages/CoreKit
+        run: bash scripts/test-packages.sh ios/Packages
         env: { DNW_SERVER: 'http://localhost:3000' }
-      - if: ${{ !cancelled() }}
-        run: swift test --package-path ios/Packages/DrawingKit
       - if: ${{ !cancelled() }}
         run: bash scripts/generate-project.sh
       - if: ${{ !cancelled() }}
