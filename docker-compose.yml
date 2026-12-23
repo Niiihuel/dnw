@@ -59,7 +59,7 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       files: { condition: service_started }
-    # Solo para esta máquina: lo publica, con TLS, el túnel que apunte a este puerto.
+    # Solo para esta máquina. A internet lo saca el túnel.
     ports: ["127.0.0.1:8420:3000"]
     healthcheck:
       test: wget -qO /dev/null http://127.0.0.1:3000/health
@@ -68,6 +68,21 @@ services:
       start_interval: 1s
     restart: unless-stopped
 
+  # Le da al servidor una dirección https sin dominio propio y sin abrir puertos en el router. Se prende aparte: README, paso 2.
+  tunnel:
+    image: tailscale/tailscale:v1.106.6
+    profiles: [tunnel]
+    # Comparte la red del servidor, y nada más: no ve al resto de esta máquina.
+    network_mode: service:server
+    environment:
+      TS_HOSTNAME: dnw
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_AUTH_ONCE: "true"
+    volumes: [tunnel:/var/lib/tailscale]
+    depends_on: [server]
+    restart: unless-stopped
+
 volumes:
   db:
   files:
+  tunnel:

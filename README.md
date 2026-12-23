@@ -57,15 +57,25 @@ La clave pasa de un teléfono al otro envuelta con el código de 8 símbolos, qu
 ### 2. Servidor
 
 1. En [Keys](https://developer.apple.com/account/resources/authkeys/list), creá una clave de Apple Push Notifications service para el entorno Production y descargá el `.p8`. Se descarga una sola vez.
-2. Elegí por qué dirección `https` se va a ver el servidor. Tiene que apuntar al puerto 8420 de esta máquina, que no acepta conexiones de afuera. Sin dominio propio sirve [Tailscale Funnel](https://tailscale.com/kb/1223/funnel).
-3. Creá `.env` y levantá todo:
+2. Creá `.env` y levantá todo:
 
    ```sh
-   bash setup.sh ~/Descargas/AuthKey_XXXXXXXXXX.p8 <Team ID> https://<dirección>
+   bash setup.sh ~/Descargas/AuthKey_XXXXXXXXXX.p8 <Team ID>
    docker compose up --detach --build --wait
    ```
 
-4. Cargá la misma dirección en el secreto `DNW_SERVER` de GitHub y corré **Actions → TestFlight → subir**. La app queda apuntando a ese servidor.
+3. Dale una dirección pública. Con una cuenta gratis de [Tailscale](https://tailscale.com) no hace falta dominio ni abrir puertos en el router:
+
+   ```sh
+   docker compose --profile tunnel up --detach
+   docker compose logs tunnel                                      # abrí el enlace y entrá a tu cuenta
+   docker compose exec tunnel tailscale funnel --bg 3000           # muestra la dirección: https://dnw.….ts.net
+   ```
+
+   En [Machines](https://login.tailscale.com/admin/machines), abrí el menú de `dnw` y elegí **Disable key expiry**. Si no, [a los 180 días](https://tailscale.com/kb/1028/key-expiry) el servidor deja de verse.
+
+4. Poné esa dirección, sin barra al final, en `PUBLIC_URL` dentro de `.env` y volvé a correr `docker compose --profile tunnel up --detach`.
+5. Cargá la misma dirección en el secreto `DNW_SERVER` de GitHub y corré **Actions → TestFlight → subir**. La app queda apuntando a ese servidor.
 
 ### 3. Entrar
 
