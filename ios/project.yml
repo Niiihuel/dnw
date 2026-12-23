@@ -1,0 +1,95 @@
+# Proyecto de Xcode. Se genera con `xcodegen`: el .xcodeproj, los Info.plist y los .entitlements no se guardan en git.
+name: DNW
+
+options:
+  deploymentTarget: { iOS: "26.0" }
+  developmentLanguage: es
+  xcodeVersion: "27.0"
+
+packages:
+  CoreKit: { path: Packages/CoreKit }
+
+settings:
+  MARKETING_VERSION: 0.1.0
+  CURRENT_PROJECT_VERSION: 1
+  SWIFT_VERSION: 6.0
+  CODE_SIGN_STYLE: Manual
+
+targetTemplates:
+  # Lo común a las tres piezas. scripts/testflight.py crea los perfiles con estos mismos nombres.
+  Piece:
+    platform: iOS
+    dependencies:
+      - package: CoreKit
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: ${id}
+      TARGETED_DEVICE_FAMILY: 1
+      PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]: dnw CI ${id}
+    info:
+      path: ${folder}/Info.plist
+      properties:
+        CFBundleDisplayName: dnw
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [es]
+    entitlements:
+      path: ${folder}/${folder}.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.niiihuel.dnw]
+  Extension:
+    type: app-extension
+    settings:
+      SKIP_INSTALL: YES
+      APPLICATION_EXTENSION_API_ONLY: YES
+
+targets:
+  DNW:
+    type: application
+    templates: [Piece]
+    templateAttributes: { id: io.github.niiihuel.dnw, folder: App }
+    sources: [App]
+    dependencies:
+      - target: Widgets
+      - target: NotificationService
+    settings:
+      ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      properties:
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Solo usa el cifrado que trae iOS, que está exento de trámite.
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      properties:
+        aps-environment: production
+
+  Widgets:
+    templates: [Piece, Extension]
+    templateAttributes: { id: io.github.niiihuel.dnw.widgets, folder: Widgets }
+    sources: [Widgets]
+    info:
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      properties:
+        aps-environment: production
+
+  NotificationService:
+    templates: [Piece, Extension]
+    templateAttributes: { id: io.github.niiihuel.dnw.notificationservice, folder: NotificationService }
+    sources: [NotificationService]
+    info:
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+
+schemes:
+  DNW:
+    build:
+      targets: { DNW: all }
+    archive:
+      config: Release
