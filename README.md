@@ -43,7 +43,7 @@ La app se compila en cada push mientras el repo es público. Con el repo privado
 3. Corré **Actions → TestFlight → revisar**. Crea los tres identificadores y dice qué falta.
 4. Abrí cada identificador, **App Groups → Configure**, y marcá el grupo. La API de Apple no permite hacerlo sola.
 5. En [App Store Connect](https://appstoreconnect.apple.com/apps), creá la app con el identificador `io.github.niiihuel.dnw`. El nombre de la ficha tiene que ser único en la tienda; en el teléfono siempre dice "dnw".
-6. En **Usuarios y acceso**, invitá a la otra persona. En **TestFlight**, creá un grupo interno con la distribución automática activada y agregá a los dos.
+6. En **Usuarios y acceso**, invitá a la otra persona con el rol Marketing y acceso solo a esta app. En **TestFlight**, creá un grupo interno con la distribución automática activada y agregá a los dos.
 7. Corré **Actions → TestFlight → subir**.
 
 ### 2. Servidor
