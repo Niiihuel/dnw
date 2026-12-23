@@ -89,7 +89,7 @@ private struct ProfileEditor: View {
     init(space: Space, sheet: Page) {
         self.space = space
         self.sheet = sheet
-        _profile = State(initialValue: space.me.profile ?? Profile(name: "", color: Palette.faces[0]))
+        profile = space.me.profile ?? Profile(name: "", color: Palette.faces[0])
     }
 
     var body: some View {

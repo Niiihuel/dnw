@@ -56,7 +56,7 @@ public enum Painter {
         context.rotate(by: placement.angle)
         if progress < 1 {
             let rest = progress - 1
-            let bounce = 1 + 2.7 * rest * rest * rest + 1.7 * rest * rest
+            let bounce = CGFloat(1 + rest * rest * (2.7 * rest + 1.7))
             context.scaleBy(x: bounce, y: bounce)
         }
         paint()
@@ -91,7 +91,7 @@ public enum Painter {
         let lines = caption.lines.enumerated().map { index, text in
             let line = line(text, size: size, color: caption.color)
             let bounds = bounds(of: line)
-            let middle = (CGFloat(caption.lines.count - 1) / 2 - CGFloat(index)) * size * leading
+            let middle = (CGFloat(caption.lines.count - 1) / 2 - CGFloat(index)) * size * CGFloat(leading)
             return (line, CGPoint(x: -bounds.width / 2, y: middle - (bounds.ascent - bounds.descent) / 2))
         }
         context.scaleBy(x: 1, y: -1)
@@ -117,7 +117,7 @@ public enum Painter {
     /// El ancho y el alto de un texto, sobre el lado del lienzo.
     static func size(of caption: Caption) -> (width: Double, height: Double) {
         let lines = caption.lines.isEmpty ? ["Texto"] : caption.lines
-        let widest = lines.map { bounds(of: line($0, size: 100, color: ink)).width }.max() ?? 0
+        let widest = lines.map { Double(bounds(of: line($0, size: 100, color: ink)).width) }.max() ?? 0
         return (widest / 100 * caption.placement.size, Double(lines.count) * leading * caption.placement.size)
     }
 
@@ -134,7 +134,7 @@ public enum Painter {
     private static func bounds(of line: CTLine) -> (width: CGFloat, ascent: CGFloat, descent: CGFloat) {
         var (ascent, descent): (CGFloat, CGFloat) = (0, 0)
         let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
-        return (width, ascent, descent)
+        return (CGFloat(width), ascent, descent)
     }
 
     private static func outline(of line: CTLine, at origin: CGPoint) -> CGPath {

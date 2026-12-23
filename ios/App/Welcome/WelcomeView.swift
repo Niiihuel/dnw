@@ -73,7 +73,7 @@ struct CodeEntryView: View {
     @State private var text = ""
     @State private var isBusy = false
     @State private var problem: String?
-    @FocusState private var isTyping
+    @FocusState private var isTyping: Bool
 
     private var code: Code? { Code(kind, typed: text) }
 

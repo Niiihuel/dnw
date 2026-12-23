@@ -1,8 +1,8 @@
 import CoreKit
-import UserNotifications
 import DesignKit
 import DrawingKit
 import SwiftUI
+import UserNotifications
 
 /// Las páginas de presentación, una pregunta por vez. Lo único obligatorio es el nombre y guardar la llave.
 struct SetupView: View {
@@ -20,7 +20,7 @@ struct SetupView: View {
         // Quien entra segundo arranca con otro color y con la fecha que ya puso la otra persona.
         let partner = space.partner?.profile
         let isFirst = partner == nil || partner?.color == Palette.faces[1]
-        _profile = State(initialValue: Profile(name: "", color: Palette.faces[isFirst ? 0 : 1], together: partner?.together))
+        profile = Profile(name: "", color: Palette.faces[isFirst ? 0 : 1], together: partner?.together)
     }
 
     var body: some View {
@@ -152,7 +152,7 @@ struct FacePage: View {
         self.action = action
         self.next = next
         let face = profile.wrappedValue.face.flatMap { try? Artwork(data: $0) }
-        _pad = State(initialValue: Sketchpad(face ?? Artwork(), color: Painter.ink, thickness: 7))
+        pad = Sketchpad(face ?? Artwork(), color: Painter.ink, thickness: 7)
     }
 
     var body: some View {

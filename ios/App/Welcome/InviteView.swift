@@ -21,7 +21,7 @@ struct InviteView: View {
     init(space: Space, close: @escaping () -> Void) {
         self.space = space
         self.close = close
-        _isReturning = State(initialValue: space.partner != nil)
+        isReturning = space.partner != nil
     }
 
     private var hasJoined: Bool { !isReturning && space.partner != nil }

@@ -61,11 +61,11 @@ public struct CoupleView: View, Animatable {
     @ViewBuilder
     private func half(_ side: CGFloat, scale: CGFloat) -> some View {
         let isMe = side < 0
-        let distance = CGFloat(distance)
+        let apart = CGFloat(distance)
         let profile = isMe ? me : partner
-        let away = layout.near + distance * (layout.far - layout.near)
-        let split = distance * layout.split
-        let heartY = layout.heartNear + (layout.heartFar - layout.heartNear) * min(1, distance / 0.85)
+        let away = layout.near + apart * (layout.far - layout.near)
+        let split = apart * layout.split
+        let heartY = layout.heartNear + (layout.heartFar - layout.heartNear) * min(1, apart / 0.85)
         let end = layout.heartHalf + split + layout.gap
         let x = layout.center.x + side * away
         let top = layout.center.y - layout.radius - layout.dot
@@ -80,7 +80,7 @@ public struct CoupleView: View, Animatable {
         }
         FaceView(profile, isMe: isMe)
             .frame(width: 2 * layout.radius * scale)
-            .rotationEffect(.degrees(Double(-side * 10 * pow(1 - distance, 5))))
+            .rotationEffect(.degrees(Double(-side) * 10 * pow(1 - distance, 5)))
             .opacity(isMe ? 1 : presence)
             .position(x: x * scale, y: layout.center.y * scale)
         Image(decorative: isMe ? "heartLeft" : "heartRight", bundle: .module)
@@ -114,7 +114,7 @@ private struct Trail: View {
 public struct HeartHalves: View, Animatable {
     private let left, right: String
     /// Cuánto se aparta cada mitad, sobre el ancho.
-    private var split = 0.0
+    private var gap = 0.0
 
     public init(left: String, right: String) {
         self.left = left
@@ -123,20 +123,21 @@ public struct HeartHalves: View, Animatable {
 
     public func split(_ amount: Double) -> HeartHalves {
         var copy = self
-        copy.split = amount
+        copy.gap = amount
         return copy
     }
 
     public nonisolated var animatableData: Double {
-        get { split }
-        set { split = newValue }
+        get { gap }
+        set { gap = newValue }
     }
 
     public var body: some View {
         GeometryReader { proxy in
+            let shift = CGFloat(gap) * proxy.size.width
             ZStack {
-                Image(decorative: "heartLeft", bundle: .module).resizable().foregroundStyle(Color(hex: left)).offset(x: -split * proxy.size.width)
-                Image(decorative: "heartRight", bundle: .module).resizable().foregroundStyle(Color(hex: right)).offset(x: split * proxy.size.width)
+                Image(decorative: "heartLeft", bundle: .module).resizable().foregroundStyle(Color(hex: left)).offset(x: -shift)
+                Image(decorative: "heartRight", bundle: .module).resizable().foregroundStyle(Color(hex: right)).offset(x: shift)
             }
         }
     }

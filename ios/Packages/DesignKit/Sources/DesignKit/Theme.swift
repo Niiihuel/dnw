@@ -58,7 +58,7 @@ public enum Icon: String, Sendable {
 /// Un ícono que crece con la letra. Es decorativo: lo que se lee en voz alta es el texto que lo acompaña.
 public struct IconImage: View {
     private let icon: Icon
-    @ScaledMetric(relativeTo: .body) private var size = 26
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 26
 
     public init(_ icon: Icon) { self.icon = icon }
 

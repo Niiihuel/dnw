@@ -275,10 +275,8 @@ private struct Together: View {
                     Text("Vos pusiste \(mine.date(), format: .dateTime.day().month(.wide).year()) y \(partner.name) puso \(other.date(), format: .dateTime.day().month(.wide).year()).")
                         .foregroundStyle(.soft)
                     Button("Usar la de \(partner.name)") {
-                        guard var profile = me else { return }
-                        profile.together = other
                         problem = nil
-                        Task { do { try await space.save(profile) } catch { problem = explanation(of: error) } }
+                        Task { do { try await agree(on: other) } catch { problem = explanation(of: error) } }
                     }
                     .buttonStyle(.plainChunky)
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.soft) }
@@ -286,6 +284,12 @@ private struct Together: View {
                 .carded()
             }
         }
+    }
+
+    private func agree(on day: Day) async throws {
+        guard var profile = space.me.profile else { return }
+        profile.together = day
+        try await space.save(profile)
     }
 }
 

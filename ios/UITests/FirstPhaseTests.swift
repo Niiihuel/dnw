@@ -8,7 +8,7 @@ import XCTest
 /// servidor que levanta scripts/mac-server.sh. En el camino guarda capturas.
 @MainActor
 final class FirstPhaseTests: XCTestCase {
-    private let app = XCUIApplication()
+    private lazy var app = XCUIApplication()
     private let spanish = ["-AppleLanguages", "(es-AR)", "-AppleLocale", "es_AR"]
 
     override func setUp() async throws { continueAfterFailure = false }

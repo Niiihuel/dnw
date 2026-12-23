@@ -170,21 +170,16 @@ private struct SelectionFrame: View {
 
     /// Una esquina del marco, sin que se vaya del papel.
     private func corner(_ sign: Double, side: CGFloat) -> CGPoint {
-        let (x, y) = (sign * width / 2, sign * height / 2)
+        let (dx, dy) = (sign * width / 2, sign * height / 2)
         let (cosine, sine) = (cos(placement.angle), sin(placement.angle))
-        return CGPoint(
-            x: min(max(placement.x + x * cosine - y * sine, 0), 1) * side,
-            y: min(max(placement.y + x * sine + y * cosine, 0), 1) * side
-        )
+        let x = placement.x + dx * cosine - dy * sine
+        let y = placement.y + dx * sine + dy * cosine
+        return CGPoint(x: CGFloat(min(max(x, 0), 1)) * side, y: CGFloat(min(max(y, 0), 1)) * side)
     }
 
     private func stretch(to point: CGPoint, around center: CGPoint) {
-        guard let last else {
-            last = point
-            return pad.beginMoving()
-        }
-        pad.transform(from: [center, last], to: [center, point])
-        self.last = point
+        if let last { pad.transform(from: [center, last], to: [center, point]) } else { pad.beginMoving() }
+        last = point
     }
 }
 
@@ -244,7 +239,7 @@ private struct Tools: View {
 private struct Extras: View {
     @Bindable var pad: Sketchpad
     @Binding var isShowingStickers: Bool
-    @FocusState.Binding var isWriting: Bool
+    @FocusState<Bool>.Binding var isWriting: Bool
     let importPhoto: (PhotosPickerItem) -> Void
     @State private var photo: PhotosPickerItem?
 
@@ -307,7 +302,7 @@ private struct StickerTray: View {
             own = faces.compactMap { try? Artwork(data: $0) }.compactMap { Sticker(tracing: $0) }
             for drawing in space.drawings.prefix(6) {
                 // Sin conexión aparecen solo los que ya estaban en el teléfono.
-                guard let data = try? await space.document(of: drawing), let sticker = (try? Artwork(data: data)).flatMap { Sticker(tracing: $0) } else { continue }
+                guard let data = try? await space.document(of: drawing), let artwork = try? Artwork(data: data), let sticker = Sticker(tracing: artwork) else { continue }
                 own.append(sticker)
             }
         }

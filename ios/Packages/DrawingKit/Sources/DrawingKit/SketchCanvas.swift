@@ -138,7 +138,8 @@ private final class SketchView: UIView {
         // Solo la parte nueva, desde los dos puntos anteriores: la curva entre ellos cambia.
         let new = stroke.points.dropFirst(max(0, old - 2)).map { CGPoint(x: $0.x * bounds.width, y: $0.y * bounds.width) }
         let area = new.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
-        setNeedsDisplay(area.insetBy(dx: -stroke.width * bounds.width / 2 - 2, dy: -stroke.width * bounds.width / 2 - 2))
+        let margin = CGFloat(stroke.width) * bounds.width / 2 + 2
+        setNeedsDisplay(area.insetBy(dx: -margin, dy: -margin))
     }
 
     private func drag() {
