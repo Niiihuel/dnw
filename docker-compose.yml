@@ -26,6 +26,10 @@ services:
     volumes:
       - ./server/garage.toml:/etc/garage.toml:ro
       - files:/data
+    healthcheck:
+      test: [CMD, /garage, bucket, info, dnw]
+      interval: 2s
+      retries: 30
     restart: unless-stopped
 
   migrate:
@@ -58,7 +62,7 @@ services:
       APNS_KEY_BASE64: ${APNS_KEY_BASE64:?corré setup.sh}
     depends_on:
       migrate: { condition: service_completed_successfully }
-      files: { condition: service_started }
+      files: { condition: service_healthy }
     # Solo para esta máquina. A internet lo saca el túnel.
     ports: ["127.0.0.1:8420:3000"]
     healthcheck:
@@ -66,6 +70,28 @@ services:
       interval: 10s
       start_period: 20s
       start_interval: 1s
+    restart: unless-stopped
+
+  # Una copia por día, cifrada, en la carpeta copias. Cómo volver a una: README.
+  backup:
+    build: server
+    image: dnw-server
+    init: true
+    command: bun src/backup.ts
+    # Quien corrió setup.sh: las copias quedan a su nombre.
+    user: ${BACKUP_USER:?corré setup.sh}
+    environment:
+      DATABASE_URL: postgres://postgres:${DB_OWNER_PASSWORD}@db/dnw
+      FILES_ENDPOINT: http://files:3900
+      FILES_BUCKET: dnw
+      FILES_ACCESS_KEY: ${FILES_ACCESS_KEY}
+      FILES_SECRET_KEY: ${FILES_SECRET_KEY}
+      BACKUP_DIRECTORY: /copias
+      BACKUP_KEY: ${BACKUP_KEY:?corré setup.sh}
+    volumes: [./copias:/copias]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      files: { condition: service_healthy }
     restart: unless-stopped
 
   # Le da al servidor una dirección https sin dominio propio y sin abrir puertos en el router. Se prende aparte: README, paso 2.

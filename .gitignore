@@ -6,6 +6,7 @@
 
 # Servidor
 node_modules/
+/copias/
 
 # iOS: todo esto lo genera XcodeGen a partir de ios/project.yml
 ios/*.xcodeproj/

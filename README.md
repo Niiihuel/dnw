@@ -20,6 +20,7 @@ Necesita iOS 26. No hace falta una Mac: compila, firma y sube a TestFlight desde
 
 ```sh
 cd server && bun install && bun run check && bun run test    # servidor (necesita Docker)
+bash scripts/test-restore.sh                                 # levantar todo, perderlo y volver desde la copia
 python3 -m unittest discover -s scripts                      # firma
 bash scripts/test-client.sh                                  # dos teléfonos contra el servidor, en Linux (necesita Docker)
 ```
@@ -77,6 +78,18 @@ La clave pasa de un teléfono al otro envuelta con el código de 8 símbolos, qu
 4. Poné esa dirección, sin barra al final, en `PUBLIC_URL` dentro de `.env` y volvé a correr `docker compose --profile tunnel up --detach`.
 5. Cargá la misma dirección en el secreto `DNW_SERVER` de GitHub y corré **Actions → TestFlight → subir**. La app queda apuntando a ese servidor.
 
-### 3. Entrar
+### 3. Copias de seguridad
+
+Cada día queda una copia en `copias/`, y se guardan las de los últimos 30. La base va cifrada con `BACKUP_KEY`, que está en `.env`; los dibujos ya salieron cifrados de los teléfonos. **Llevá `copias/` y `.env` a otro disco cada tanto**: si se rompe este, es lo único que queda.
+
+Para volver desde una copia en una máquina nueva, poné ahí las dos cosas y restaurá antes de levantar el resto. Un teléfono que encuentra el servidor vacío cree que le cerraron la sesión.
+
+```sh
+docker compose run --rm --build backup bun src/backup.ts restore    # la última; para otra: restore 2026-01-31
+```
+
+Antes de prender el túnel, borrá el `dnw` viejo de [Machines](https://login.tailscale.com/admin/machines): así la dirección sigue siendo la misma.
+
+### 4. Entrar
 
 La primera persona toca **Crear nuestro espacio**; la segunda, **Tengo un código**. Después de eso el servidor no acepta a nadie más.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Crea .env con contraseñas al azar y la clave de avisos de Apple.
+# Crea .env, con contraseñas al azar y la clave de avisos de Apple, y la carpeta de las copias.
 #   bash setup.sh ~/Descargas/AuthKey_XXXXXXXXXX.p8 <Team ID>
 set -euo pipefail
 [[ $# == 2 && ${1##*/} =~ ^AuthKey_[A-Z0-9]{10}\.p8$ && $2 =~ ^[A-Z0-9]{10}$ ]] || { echo "Uso: bash setup.sh <ruta a AuthKey_XXXXXXXXXX.p8> <Team ID>" >&2; exit 2; }
@@ -20,5 +20,8 @@ APNS_KEY_ID=${key_id#AuthKey_}
 APNS_KEY_BASE64=$key
 # La dirección que ven los teléfonos. Se cambia cuando el servidor tiene la suya: README, paso 2.
 PUBLIC_URL=http://localhost:8420
+BACKUP_KEY=$(openssl rand -base64 32)
+BACKUP_USER=$(id -u):$(id -g)
 ENV
-echo "Listo: .env creado. Guardá una copia en un lugar seguro; sin él no se pueden abrir los datos."
+mkdir -p copias
+echo "Listo: .env creado. Guardá una copia en un lugar seguro; sin él no se pueden abrir los datos ni las copias."

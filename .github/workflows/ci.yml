@@ -25,12 +25,7 @@ jobs:
       - run: bun run check && bun run test
         working-directory: server
       - run: python3 -m unittest discover -s scripts
-      - name: Levantar todo con Docker Compose
-        run: |
-          openssl ecparam -genkey -name prime256v1 -noout | openssl pkcs8 -topk8 -nocrypt > AuthKey_AAAAAAAAAA.p8
-          bash setup.sh AuthKey_AAAAAAAAAA.p8 AAAAAAAAAA
-          docker compose up --detach --build --wait --wait-timeout 120
-          curl -fsS http://localhost:8420/health
+      - run: bash scripts/test-restore.sh
 
   client:
     runs-on: ubuntu-latest
