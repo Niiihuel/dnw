@@ -1,0 +1,150 @@
+import Foundation
+import Testing
+
+@testable import CoreKit
+
+/// Dos teléfonos contra el servidor de verdad. Corre si DNW_SERVER dice dónde está: ver scripts/test-client.sh.
+private let server = ProcessInfo.processInfo.environment["DNW_SERVER"].flatMap(URL.init(string:))
+
+/// Los secretos en memoria, en lugar del llavero.
+private final class Pocket: SecretStore, @unchecked Sendable {
+    // Protegido por `lock`: lo usan la prueba y el motor desde hilos distintos.
+    private let lock = NSLock()
+    private var kept: Credentials?
+    private var code: Code?
+
+    func credentials() throws -> Credentials? { lock.withLock { kept } }
+    func save(_ credentials: Credentials?) throws { lock.withLock { kept = credentials } }
+    func recoveryCode() throws -> Code? { lock.withLock { code } }
+    func save(_ code: Code) throws { lock.withLock { self.code = code } }
+}
+
+private func phone(at url: URL? = nil, secrets: any SecretStore = Pocket(), folder: URL? = nil) throws -> Phone {
+    let folder = folder ?? FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    return try Phone(server: url ?? server!, secrets: secrets, container: folder.appending(path: "grupo"), caches: folder.appending(path: "cache"))
+}
+
+@MainActor @Suite(.enabled(if: server != nil), .serialized) struct ServerTests {
+    private let ana = Profile(name: "Ana", color: "#ff7d6e", face: Data([1, 2, 3]), together: Day(year: 2024, month: 3, day: 15), timeZone: "Asia/Tokyo")
+    private let beto = Profile(name: "Beto", color: "#ffc46b", timeZone: "America/New_York")
+
+    private func pair(_ first: Phone, _ second: Phone) async throws -> (Space, Space) {
+        let one = try await Space.create(on: first)
+        try await one.save(ana, recovery: Code(.recovery))
+        let two = try await Space.join(with: one.invite().code, on: second)
+        try await two.save(beto)
+        await one.sync()
+        await two.sync()
+        return (one, two)
+    }
+
+    @Test func aDrawingReachesTheOtherPhoneAndItsWidget() async throws {
+        let (first, second) = (try phone(), try phone())
+        let (one, two) = try await pair(first, second)
+        #expect(one.partner?.profile == beto)
+        #expect(two.partner?.profile == ana)
+        #expect(two.me.profile == beto)
+
+        let widget = Showcase(second)
+        #expect(widget.isReady && widget.item == nil)
+        #expect(widget.partner == ana)
+        #expect(try await widget.refresh() == false)
+
+        let document = Data("trazos ".utf8) + Data(repeating: 7, count: 2_000_000)
+        try one.send(document: document, preview: Data("vista".utf8))
+        #expect(one.drawings.first?.isPending == true)
+        await one.sync()
+        #expect(one.drawings.map(\.isPending) == [false])
+
+        #expect(try await widget.refresh())
+        #expect(try Data(contentsOf: #require(widget.image)) == Data("vista".utf8))
+        #expect(try await widget.refresh() == false)
+
+        await two.sync()
+        let drawing = try #require(two.drawings.first)
+        #expect(drawing.author == one.me.id && !drawing.isPending && !drawing.loved)
+        #expect(abs(drawing.sentAt.timeIntervalSinceNow) < 60)
+        #expect(try await two.document(of: drawing) == document)
+        #expect(try await one.document(of: drawing) == document)
+
+        try await two.love(drawing, true)
+        await one.sync()
+        #expect(one.drawings.first?.loved == true)
+        #expect(try await Showcase(first).refresh() == false)
+    }
+
+    @Test func withoutAConnectionItWaitsAndArrivesOnce() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let (secrets, second) = (Pocket(), try phone())
+        let (_, two) = try await pair(phone(secrets: secrets, folder: folder), second)
+
+        let offline = try #require(try Space(restoring: phone(at: URL(string: "http://127.0.0.1:9")!, secrets: secrets, folder: folder)))
+        #expect(offline.partner?.profile == beto)
+        try offline.send(document: Data("uno".utf8), preview: Data("1".utf8))
+        try offline.send(document: Data("dos".utf8), preview: Data("2".utf8))
+        await offline.sync()
+        #expect(offline.connection == .offline)
+        #expect(offline.drawings.map(\.isPending) == [true, true])
+        #expect(try await offline.preview(of: offline.drawings[0]) == Data("2".utf8))
+
+        // Se cierra la app, vuelve internet y se abre de nuevo.
+        let back = try #require(try Space(restoring: phone(secrets: secrets, folder: folder)))
+        #expect(back.drawings.map(\.isPending) == [true, true])
+        await back.sync()
+        await back.sync()
+        #expect(back.connection == .online)
+        #expect(back.drawings.map(\.isPending) == [false, false])
+        await two.sync()
+        var received: [Data] = []
+        for drawing in two.drawings { received.append(try await two.document(of: drawing)) }
+        #expect(received == [Data("dos".utf8), Data("uno".utf8)])
+    }
+
+    @Test func aNewPhoneEntersWithTheRecoveryCodeAndClosesTheOldOne() async throws {
+        let secrets = Pocket()
+        let (one, two) = try await pair(phone(secrets: secrets), phone())
+        try one.send(document: Data("viejo".utf8), preview: Data("v".utf8))
+        await one.sync()
+
+        let code = try #require(try secrets.recoveryCode())
+        let new = try await Space.recover(with: #require(Code(.recovery, typed: code.groups.joined(separator: "-").lowercased())), on: phone())
+        await new.sync()
+        #expect(new.me.profile == ana && new.partner?.profile == beto)
+        #expect(try await new.document(of: #require(new.drawings.first)) == Data("viejo".utf8))
+        #expect(new.recoveryCode == code)
+        await one.sync()
+        #expect(one.connection == .closed)
+
+        // Beto pierde el teléfono y no tiene su código: Ana le hace uno y entra como él mismo.
+        let again = try await Space.join(with: new.invite().code, on: phone())
+        await again.sync()
+        #expect(again.me.id == two.me.id && again.me.profile == beto)
+    }
+
+    @Test func theTokenRotatesAndALostAnswerDoesNotMatter() async throws {
+        let secrets = Pocket()
+        let (one, _) = try await pair(phone(secrets: secrets), phone())
+        var mine = try #require(try secrets.credentials())
+        let old = mine.token
+        mine.rotatedAt = .now - 25 * 3600
+        // Como si la app se hubiera cerrado con el pedido hecho y la respuesta perdida.
+        mine.nextToken = .random()
+        try await API(server: server!).rotate(from: old, to: mine.nextToken!)
+        try secrets.save(mine)
+
+        let back = try #require(try Space(restoring: phone(secrets: secrets)))
+        await back.sync()
+        #expect(back.connection == .online)
+        #expect(try secrets.credentials()?.token == mine.nextToken)
+        #expect(try secrets.credentials()?.nextToken == nil)
+        // El que quedó con el token viejo todavía anda un minuto: es el mismo teléfono.
+        await one.sync()
+        #expect(one.connection == .online)
+    }
+
+    @Test func aWrongCodeSaysSo() async throws {
+        await #expect(throws: APIError.refused(status: 404, reason: "code")) { try await Space.join(with: Code(.invitation), on: phone()) }
+        await #expect(throws: APIError.refused(status: 404, reason: "recovery")) { try await Space.recover(with: Code(.recovery), on: phone()) }
+        await #expect(throws: APIError.unreachable) { try await Space.create(on: phone(at: URL(string: "http://127.0.0.1:9")!)) }
+    }
+}

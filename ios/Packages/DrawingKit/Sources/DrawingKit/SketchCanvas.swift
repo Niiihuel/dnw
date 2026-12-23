@@ -1,0 +1,214 @@
+#if canImport(UIKit)
+import SwiftUI
+import UIKit
+
+/// Lo ya pintado queda en un mapa de bits: en cada cuadro se pinta solo lo que cambia.
+@MainActor
+private final class Bitmap {
+    private var context: CGContext?
+    private var painted: [Element] = []
+    private var pixels = 0
+    private var image: UIImage?
+
+    func image(of elements: ArraySlice<Element>, pixels: Int) -> UIImage? {
+        if pixels != self.pixels || !elements.starts(with: painted) {
+            context = Painter.canvas(pixels: pixels)
+            self.pixels = pixels
+            painted = []
+            image = nil
+        }
+        if let context, elements.count > painted.count {
+            for element in elements.dropFirst(painted.count) { Painter.paint(element, in: context, side: CGFloat(pixels)) }
+            painted = Array(elements)
+            image = context.makeImage().map { UIImage(cgImage: $0) }
+        }
+        return image
+    }
+}
+
+/// Donde se dibuja con el dedo. Es cuadrado, y transparente: el papel va atrás.
+public struct SketchCanvas: UIViewRepresentable {
+    private let pad: Sketchpad
+    // Se lee al armar la vista, así SwiftUI sabe que tiene que actualizarla.
+    private let revision: Int
+
+    public init(pad: Sketchpad) {
+        self.pad = pad
+        revision = pad.revision
+    }
+
+    public func makeUIView(context: Context) -> UIView { SketchView(pad: pad) }
+    public func updateUIView(_ view: UIView, context: Context) { view.setNeedsDisplay() }
+}
+
+private final class SketchView: UIView {
+    private let pad: Sketchpad
+    private let bitmap = Bitmap()
+    /// El dedo que dibuja, y cuándo empezó. Los demás se ignoran.
+    private var drawing: (touch: UITouch, start: TimeInterval)?
+    /// Los dedos que mueven algo, y dónde estaban.
+    private var moving: [(touch: UITouch, at: CGPoint)] = []
+    private var isDragging = false
+
+    init(pad: Sketchpad) {
+        self.pad = pad
+        super.init(frame: .zero)
+        isOpaque = false
+        isMultipleTouchEnabled = true
+        contentMode = .redraw
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Se crea siempre por código") }
+
+    override func draw(_ rect: CGRect) {
+        let pixels = Int((bounds.width * traitCollection.displayScale).rounded())
+        guard pixels > 0, let context = UIGraphicsGetCurrentContext() else { return }
+        bitmap.image(of: pad.artwork.elements[...], pixels: pixels)?.draw(in: bounds)
+        if let stroke = pad.current { Painter.paint(stroke, in: context, side: bounds.width) }
+    }
+
+    // MARK: Toques
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard drawing == nil, let first = touches.first else { return }
+        if pad.tool == .move {
+            if moving.isEmpty {
+                let place = first.location(in: self)
+                pad.select(x: place.x / bounds.width, y: place.y / bounds.width)
+                isDragging = false
+            }
+            moving += touches.map { ($0, $0.location(in: self)) }
+        } else {
+            drawing = (first, first.timestamp)
+            pad.begin()
+            extend(with: [first])
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let touch = drawing?.touch, touches.contains(touch) {
+            // La pantalla puede leer el dedo más seguido de lo que avisa: esos puntos de más hacen la línea suave.
+            extend(with: event?.coalescedTouches(for: touch) ?? [touch])
+        } else if !moving.isEmpty {
+            drag()
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let touch = drawing?.touch, touches.contains(touch) {
+            extend(with: event?.coalescedTouches(for: touch) ?? [touch])
+            drawing = nil
+            pad.end()
+            setNeedsDisplay()
+        }
+        moving.removeAll { touches.contains($0.touch) }
+    }
+
+    /// iOS se quedó con el gesto, por ejemplo para abrir el centro de control.
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let touch = drawing?.touch, touches.contains(touch) {
+            drawing = nil
+            pad.cancel()
+            setNeedsDisplay()
+        }
+        moving.removeAll { touches.contains($0.touch) }
+    }
+
+    private func extend(with touches: [UITouch]) {
+        guard let start = drawing?.start else { return }
+        let old = pad.current?.points.count ?? 0
+        for touch in touches {
+            let place = touch.preciseLocation(in: self)
+            pad.add(.init(x: place.x / bounds.width, y: place.y / bounds.width, time: touch.timestamp - start))
+        }
+        guard let stroke = pad.current else { return }
+        // Solo la parte nueva, desde los dos puntos anteriores: la curva entre ellos cambia.
+        let new = stroke.points.dropFirst(max(0, old - 2)).map { CGPoint(x: $0.x * bounds.width, y: $0.y * bounds.width) }
+        let area = new.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
+        setNeedsDisplay(area.insetBy(dx: -stroke.width * bounds.width / 2 - 2, dy: -stroke.width * bounds.width / 2 - 2))
+    }
+
+    private func drag() {
+        let before = moving.map(\.at)
+        let now = moving.map { $0.touch.location(in: self) }
+        if !isDragging {
+            // Un toque para elegir siempre se corre un poco: eso no es mover.
+            guard zip(before, now).contains(where: { hypot($1.x - $0.x, $1.y - $0.y) > 4 }) else { return }
+            isDragging = true
+            pad.beginMoving()
+        }
+        for index in moving.indices { moving[index].at = now[index] }
+        if now.count > 1 {
+            let (was, turned) = (vector(before), vector(now))
+            pad.transform(scale: hypot(turned.dx, turned.dy) / max(hypot(was.dx, was.dy), 1), angle: atan2(turned.dy, turned.dx) - atan2(was.dy, was.dx))
+        }
+        let count = CGFloat(now.count)
+        pad.move(
+            x: zip(before, now).reduce(0) { $0 + $1.1.x - $1.0.x } / count / bounds.width,
+            y: zip(before, now).reduce(0) { $0 + $1.1.y - $1.0.y } / count / bounds.width
+        )
+    }
+
+    private func vector(_ points: [CGPoint]) -> CGVector {
+        CGVector(dx: points[1].x - points[0].x, dy: points[1].y - points[0].y)
+    }
+}
+
+/// Repite un dibujo trazo por trazo, una vez, y lo deja completo.
+public struct ReplayView: UIViewRepresentable {
+    private let artwork: Artwork
+
+    public init(_ artwork: Artwork) { self.artwork = artwork }
+
+    public func makeUIView(context: Context) -> UIView { PlayerView(artwork) }
+    public func updateUIView(_ view: UIView, context: Context) {}
+}
+
+private final class PlayerView: UIView {
+    private let artwork: Artwork
+    private let replay: Replay
+    private let bitmap = Bitmap()
+    private var link: CADisplayLink?
+    private var start: CFTimeInterval?
+    private var elapsed: TimeInterval = 0
+
+    init(_ artwork: Artwork) {
+        self.artwork = artwork
+        replay = Replay(artwork)
+        super.init(frame: .zero)
+        isOpaque = false
+        isUserInteractionEnabled = false
+        contentMode = .redraw
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Se crea siempre por código") }
+
+    /// El reloj de la pantalla retiene la vista: se corta cuando sale, y también cuando termina.
+    override func didMoveToWindow() {
+        link?.invalidate()
+        link = nil
+        guard window != nil, elapsed < replay.duration else { return }
+        link = CADisplayLink(target: self, selector: #selector(step))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        let start = start ?? link.timestamp
+        self.start = start
+        elapsed = link.timestamp - start
+        setNeedsDisplay()
+        if elapsed >= replay.duration { link.invalidate() }
+    }
+
+    override func draw(_ rect: CGRect) {
+        let pixels = Int((bounds.width * traitCollection.displayScale).rounded())
+        guard pixels > 0, let context = UIGraphicsGetCurrentContext() else { return }
+        let elements = artwork.elements
+        let done = elements.indices.first { replay.progress(of: $0, at: elapsed) < 1 } ?? elements.endIndex
+        bitmap.image(of: elements[..<done], pixels: pixels)?.draw(in: bounds)
+        if done < elements.endIndex { Painter.paint(elements[done], in: context, side: bounds.width, progress: replay.progress(of: done, at: elapsed)) }
+    }
+}
+#endif

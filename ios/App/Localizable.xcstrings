@@ -1,0 +1,78 @@
+{
+  "sourceLanguage": "es",
+  "strings": {
+    "push.drawing.title": {
+      "comment": "Lo pide el servidor: server/src/notify.ts",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Te llegó un dibujo"
+          }
+        }
+      }
+    },
+    "push.drawing.body": {
+      "comment": "Lo pide el servidor: server/src/notify.ts",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocá para verlo."
+          }
+        }
+      }
+    },
+    "push.loved.title": {
+      "comment": "Lo pide el servidor: server/src/notify.ts",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le encantó tu dibujo"
+          }
+        }
+      }
+    },
+    "push.loved.body": {
+      "comment": "Lo pide el servidor: server/src/notify.ts",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocá para verlo."
+          }
+        }
+      }
+    },
+    "push.joined.title": {
+      "comment": "Lo pide el servidor: server/src/notify.ts",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya están los dos"
+          }
+        }
+      }
+    },
+    "push.joined.body": {
+      "comment": "Lo pide el servidor: server/src/notify.ts",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La otra persona usó tu código y entró."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

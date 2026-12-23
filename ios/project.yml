@@ -8,12 +8,16 @@ options:
 
 packages:
   CoreKit: { path: Packages/CoreKit }
+  DrawingKit: { path: Packages/DrawingKit }
+  DesignKit: { path: Packages/DesignKit }
 
 settings:
   MARKETING_VERSION: 0.1.0
   CURRENT_PROJECT_VERSION: 1
   SWIFT_VERSION: 6.0
   CODE_SIGN_STYLE: Manual
+  # Dónde está el servidor. Para TestFlight se cambia al compilar: scripts/testflight.py.
+  DNW_SERVER: http://localhost:3000
 
 targetTemplates:
   # Lo común a las tres piezas. scripts/testflight.py crea los perfiles con estos mismos nombres.
@@ -32,6 +36,9 @@ targetTemplates:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [es]
+        DNWServer: $(DNW_SERVER)
+        # Solo para el simulador: lo que no es de la red local va siempre por TLS.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
     entitlements:
       path: ${folder}/${folder}.entitlements
       properties:
@@ -49,6 +56,8 @@ targets:
     templateAttributes: { id: io.github.niiihuel.dnw, folder: App }
     sources: [App]
     dependencies:
+      - package: DrawingKit
+      - package: DesignKit
       - target: Widgets
       - target: NotificationService
     settings:
@@ -69,6 +78,9 @@ targets:
     templates: [Piece, Extension]
     templateAttributes: { id: io.github.niiihuel.dnw.widgets, folder: Widgets }
     sources: [Widgets]
+    dependencies:
+      - package: DrawingKit
+      - package: DesignKit
     info:
       properties:
         NSExtension:
@@ -87,9 +99,26 @@ targets:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
 
+  # Recorre la app en el simulador: scripts/simulator.sh.
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: DNW
+      - package: CoreKit
+      - package: DrawingKit
+      - package: DesignKit
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: io.github.niiihuel.dnw.uitests
+      GENERATE_INFOPLIST_FILE: YES
+      TEST_TARGET_NAME: DNW
+
 schemes:
   DNW:
     build:
       targets: { DNW: all }
+    test:
+      targets: [UITests]
     archive:
       config: Release

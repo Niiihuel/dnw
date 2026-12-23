@@ -1,24 +1,26 @@
 import CoreKit
+import DesignKit
+import DrawingKit
 import SwiftUI
 import WidgetKit
 
 @main
 struct DNWWidgets: WidgetBundle {
     var body: some Widget {
-        LastPushWidget()
+        LastDrawingWidget()
     }
 }
 
-/// Fase 0: muestra el último aviso de prueba, para medir cuánto tarda iOS en actualizar un widget.
-struct LastPushWidget: Widget {
+/// Lo último que mandó la otra persona.
+struct LastDrawingWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetKind.lastPush, provider: LastPushProvider()) { entry in
-            LastPushView(push: entry.push)
-                .containerBackground(.background, for: .widget)
+        StaticConfiguration(kind: WidgetKind.lastDrawing, provider: LastDrawingProvider()) { entry in
+            LastDrawingView(entry: entry)
         }
-        .configurationDisplayName("Último aviso")
-        .description("Muestra cuándo salió el último aviso de prueba y cuánto tardó.")
-        .supportedFamilies([.systemSmall])
+        .configurationDisplayName("El último dibujo")
+        .description("Lo último que te mandó, siempre a la vista.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .contentMarginsDisabled()
         .pushHandler(WidgetTokenHandler.self)
     }
 }
@@ -31,52 +33,77 @@ struct WidgetTokenHandler: WidgetPushHandler {
     }
 }
 
-struct LastPushEntry: TimelineEntry {
+struct LastDrawingEntry: TimelineEntry {
+    enum Content: Sendable {
+        case drawing(Showcase.Item, image: Data)
+        case nothingYet
+        /// Este teléfono todavía no entró a ningún espacio.
+        case outside
+    }
+
     let date: Date
-    let push: TestPush?
+    let content: Content
+    let partner: Profile?
 }
 
-struct LastPushProvider: TimelineProvider {
-    func placeholder(in context: Context) -> LastPushEntry {
-        LastPushEntry(date: .now, push: TestPush(sentAt: .now, arrivedAt: .now + 1))
+struct LastDrawingProvider: TimelineProvider {
+    func placeholder(in context: Context) -> LastDrawingEntry { sample }
+
+    func getSnapshot(in context: Context, completion: @escaping @Sendable (LastDrawingEntry) -> Void) {
+        completion(context.isPreview ? sample : current())
     }
 
-    func getSnapshot(in context: Context, completion: @escaping @Sendable (LastPushEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : LastPushEntry(date: .now, push: lastPush()))
+    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<LastDrawingEntry>) -> Void) {
+        Task {
+            // Sin conexión se sigue viendo el último que llegó.
+            if let phone = try? Phone.real() { _ = try? await Showcase(phone).refresh() }
+            // Los avisos lo actualizan en el momento. Esto es por si alguno se pierde.
+            completion(Timeline(entries: [current()], policy: .after(.now + 3600)))
+        }
     }
 
-    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<LastPushEntry>) -> Void) {
-        if let group = AppGroup.directory { try? PushLog(in: group).shown() }
-        // Sin fecha de renovación: así, cada actualización que se mide la provocó un aviso.
-        completion(Timeline(entries: [LastPushEntry(date: .now, push: lastPush())], policy: .never))
+    private func current() -> LastDrawingEntry {
+        guard let showcase = try? Showcase(Phone.real()), showcase.isReady else {
+            return LastDrawingEntry(date: .now, content: .outside, partner: nil)
+        }
+        guard let item = showcase.item, let image = showcase.image.flatMap({ try? Data(contentsOf: $0) }) else {
+            return LastDrawingEntry(date: .now, content: .nothingYet, partner: showcase.partner)
+        }
+        return LastDrawingEntry(date: .now, content: .drawing(item, image: image), partner: showcase.partner)
     }
 
-    private func lastPush() -> TestPush? {
-        AppGroup.directory.flatMap { try? PushLog(in: $0).all().first }
+    /// Para la galería de widgets.
+    private var sample: LastDrawingEntry {
+        let cat = Artwork([.sticker(Sticker(Sticker.builtIn[1].strokes, placement: Placement(size: 0.8)))])
+        let item = Showcase.Item(drawing: UUID(), author: UUID(), sentAt: .now - 300)
+        return LastDrawingEntry(date: .now, content: Painter.preview(of: cat, pixels: 600).map { .drawing(item, image: $0) } ?? .nothingYet, partner: nil)
     }
 }
 
-struct LastPushView: View {
-    let push: TestPush?
+private struct LastDrawingView: View {
+    let entry: LastDrawingEntry
+    @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label("Último aviso", systemImage: "bell.fill")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-            if let push {
-                Text(push.sentAt, style: .time)
-                    .font(.system(.title, design: .rounded, weight: .semibold))
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
-                Text("Llegó en \(push.arrivalDelay.asDelay())")
-                    .font(.caption)
-            } else {
-                Text("Todavía no llegó ninguno")
-                    .font(.headline)
-            }
+        switch entry.content {
+        case .drawing(let item, let image):
+            LastDrawingCard(
+                image: UIImage(data: image), author: entry.partner,
+                caption: Text(.currentDate, format: .reference(to: item.sentAt)), isWide: family == .systemMedium
+            )
+            .containerBackground(.paper, for: .widget)
+            .widgetURL(URL(string: "dnw://drawing/\(item.drawing)"))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text("Dibujo de \(entry.partner?.name ?? "")"))
+        case .nothingYet:
+            message(entry.partner.map { Text("Acá va a aparecer lo que te dibuje \($0.name)") } ?? Text("Acá va a aparecer lo que te dibuje"))
+        case .outside:
+            message(Text("Abrí dnw para empezar"))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func message(_ text: Text) -> some View {
+        LastDrawingCard(image: nil, author: entry.partner, caption: text, isWide: family == .systemMedium)
+            .containerBackground(.night, for: .widget)
     }
 }

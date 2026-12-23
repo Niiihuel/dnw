@@ -14,5 +14,5 @@ public enum AppGroup {
 
 /// Con qué nombre conoce iOS a cada widget.
 public enum WidgetKind {
-    public static let lastPush = "LastPush"
+    public static let lastDrawing = "LastDrawing"
 }

@@ -25,25 +25,32 @@ jobs:
       - run: bun run check && bun run test
         working-directory: server
       - run: python3 -m unittest discover -s scripts
+      - run: bash scripts/test-client.sh
       - name: Levantar todo con Docker Compose
         run: |
           openssl ecparam -genkey -name prime256v1 -noout | openssl pkcs8 -topk8 -nocrypt > AuthKey_AAAAAAAAAA.p8
-          bash setup.sh AuthKey_AAAAAAAAAA.p8 AAAAAAAAAA
+          bash setup.sh AuthKey_AAAAAAAAAA.p8 AAAAAAAAAA http://localhost:8420
           docker compose up --detach --build --wait --wait-timeout 120
+          curl -fsS http://localhost:8420/health
 
   ios:
     # Con el repo privado, cada minuto de Mac descuenta del plan de GitHub: ahí se corre solo a mano.
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/mac-server.sh
+      # Con el cifrado y la pintura de Apple, que en Linux son otros.
       - run: swift test --package-path ios/Packages/CoreKit
+        env: { DNW_SERVER: 'http://localhost:3000' }
+      - run: swift test --package-path ios/Packages/DrawingKit
       - run: bash scripts/generate-project.sh
       - run: bash scripts/simulator.sh "$RUNNER_TEMP/capturas"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: capturas
           path: ${{ runner.temp }}/capturas

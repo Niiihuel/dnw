@@ -1,84 +1,99 @@
-import CoreKit
 import Foundation
 import Testing
 
-private let start = Date(milliseconds: 1_800_000_000_000)
+@testable import CoreKit
 
-/// Una carpeta nueva por prueba, en lugar del App Group.
-private func container() throws -> URL {
-    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    return url
+@Suite struct CodeTests {
+    @Test func readsWhatPeopleType() throws {
+        let code = try #require(Code(.invitation, typed: " k7p4-mx2q\n"))
+        #expect(code.symbols == "K7P4MX2Q")
+        #expect(code.groups == ["K7P4", "MX2Q"])
+        #expect(Code(.invitation, typed: "O0oI-1lLi")?.symbols == "00011111")
+        #expect(Code(.invitation, typed: "K7P4MX2") == nil)
+        #expect(Code(.invitation, typed: "K7P4MX2QQ") == nil)
+        #expect(Code(.invitation, typed: "K7P4MX2U") == nil)
+    }
+
+    @Test func newCodesAreDifferentAndReadable() {
+        let codes = Set((0..<200).map { _ in Code(.recovery) })
+        #expect(codes.count == 200)
+        #expect(codes.allSatisfy { Code(.recovery, typed: $0.groups.joined(separator: " ")) == $0 && $0.groups.count == 6 })
+    }
+
+    @Test func onlyTheSameCodeUnwrapsTheKey() async throws {
+        let key = SpaceKey()
+        let code = Code(.invitation)
+        let wrapped = try await code.secrets().wrap(key)
+        #expect(try await Code(.invitation, typed: code.symbols)!.secrets().unwrap(wrapped) == key)
+        #expect(await code.secrets().proof.count == 32)
+        let other = await Code(.invitation).secrets()
+        #expect(throws: (any Error).self) { try other.unwrap(wrapped) }
+    }
+
+    /// Los de RFC 7914, sección 11: la derivación da lo mismo en iOS y en Linux.
+    @Test func matchesThePublishedVectors() {
+        let one = stretch("passwd", salt: "salt", rounds: 1).withUnsafeBytes { Data($0) }
+        #expect(one.hex == "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc")
+        let many = stretch("Password", salt: "NaCl", rounds: 80_000).withUnsafeBytes { Data($0) }
+        #expect(many.hex == "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56")
+    }
 }
 
-@Suite struct PushLogTests {
-    @Test func emptyBeforeTheFirstPush() throws {
-        let log = PushLog(in: try container())
-        #expect(try log.all().isEmpty)
-        try log.shown(now: start)
-        #expect(try log.all().isEmpty)
+@Suite struct SpaceKeyTests {
+    @Test func whatIsSealedOpensOnlyAsWhatItIs() throws {
+        let key = SpaceKey()
+        let (one, two) = (UUID(), UUID())
+        let sealed = try key.seal(Data("hola".utf8), as: .preview(one))
+        #expect(try key.open(sealed, as: .preview(one)) == Data("hola".utf8))
+        #expect(!sealed.contains(Data("hola".utf8)))
+        #expect(throws: (any Error).self) { try key.open(sealed, as: .preview(two)) }
+        #expect(throws: (any Error).self) { try key.open(sealed, as: .document(one)) }
+        #expect(throws: (any Error).self) { try SpaceKey().open(sealed, as: .preview(one)) }
+        var touched = sealed
+        touched[touched.count / 2] ^= 1
+        #expect(throws: (any Error).self) { try key.open(touched, as: .preview(one)) }
+        #expect(throws: (any Error).self) { try key.open(Data("corto".utf8), as: .preview(one)) }
+        #expect(try key.seal(Data("hola".utf8), as: .preview(one)) != sealed)
+    }
+}
+
+@Suite struct DayTests {
+    private func calendar(_ zone: String) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: zone)!
+        return calendar
     }
 
-    @Test func measuresArrivalAndWidget() throws {
-        let log = PushLog(in: try container())
-        #expect(try log.arrived(sentAt: start, now: start + 0.75).arrivalDelay == 0.75)
-        #expect(try log.all().first?.widgetDelay == nil)
-        try log.shown(now: start + 2.5)
-        let push = try #require(try log.all().first)
-        #expect(push.arrivalDelay == 0.75)
-        #expect(push.widgetDelay == 2.5)
+    @Test func countsDaysTogether() {
+        let start = Day(year: 2024, month: 3, day: 15)
+        #expect(start.days(to: start) == 0)
+        #expect(start.days(to: Day(year: 2024, month: 3, day: 16)) == 1)
+        #expect(start.days(to: Day(year: 2025, month: 3, day: 15)) == 365)
+        #expect(Day(year: 2024, month: 2, day: 28).days(to: Day(year: 2024, month: 3, day: 1)) == 2)
     }
 
-    @Test func laterReloadsDoNotChangeEarlierPushes() throws {
-        let log = PushLog(in: try container())
-        try log.arrived(sentAt: start, now: start + 1)
-        try log.shown(now: start + 2)
-        try log.arrived(sentAt: start + 60, now: start + 61)
-        try log.arrived(sentAt: start + 120, now: start + 121)
-        try log.shown(now: start + 200)
-        #expect(try log.all().map(\.sentAt) == [start + 120, start + 60, start])
-        #expect(try log.all().map(\.widgetDelay) == [80, 140, 2])
-    }
-
-    @Test func anotherProcessSeesTheSameLog() throws {
-        let url = try container()
-        try PushLog(in: url).arrived(sentAt: start, now: start + 1)
-        #expect(try PushLog(in: url).all().count == 1)
-    }
-
-    @Test func ignoresDamagedAndForeignFiles() throws {
-        let url = try container()
-        let log = PushLog(in: url)
-        try log.arrived(sentAt: start, now: start + 1)
-        for name in [".DS_Store", "x.arrived", "5.arrived", "7.shown"] {
-            try Data("roto".utf8).write(to: url.appending(path: "test-pushes/\(name)"))
+    @Test func theDayIsTheOneOfEachPlace() {
+        let moment = Date(milliseconds: 1_798_081_200_000)  // 2026-12-24, 03:00 UTC
+        #expect(Day(moment, in: calendar("America/Sao_Paulo")) == Day(year: 2026, month: 12, day: 24))
+        #expect(Day(moment, in: calendar("America/Los_Angeles")) == Day(year: 2026, month: 12, day: 23))
+        for zone in ["Pacific/Kiritimati", "America/Santiago", "Asia/Tokyo"] {
+            let day = Day(year: 2026, month: 9, day: 6)  // En Santiago, ese día la medianoche no existe.
+            #expect(Day(day.date(in: calendar(zone)), in: calendar(zone)) == day)
         }
-        #expect(try log.all().map(\.sentAt) == [start])
     }
 
-    @Test func countsWhatTheWidgetShowedOnTime() {
-        let delays: [TimeInterval?] = [2, 299, 300, 4000, nil]
-        let pushes = delays.map { TestPush(sentAt: start, arrivedAt: start, shownAt: $0.map { start + $0 }) }
-        #expect(pushes.shownOnTime == 2)
+    @Test func countsToTheNextBirthday() {
+        let birthday = Day(year: 1999, month: 3, day: 1)
+        #expect(birthday.daysToAnniversary(from: Day(year: 2026, month: 3, day: 1)) == 0)
+        #expect(birthday.daysToAnniversary(from: Day(year: 2026, month: 2, day: 27)) == 2)
+        #expect(birthday.daysToAnniversary(from: Day(year: 2026, month: 3, day: 2)) == 364)
+        #expect(Day(year: 2000, month: 2, day: 29).daysToAnniversary(from: Day(year: 2027, month: 2, day: 27)) == 2)
     }
 
-    @Test(arguments: [(0.84, "0,8 segundos"), (59.96, "60,0 segundos"), (61, "1 minuto y 1 segundo"), (7384, "2 horas y 3 minutos")])
-    func writesDelaysInWords(delay: TimeInterval, text: String) {
-        #expect(delay.asDelay(locale: Locale(identifier: "es_AR")) == text)
-    }
-
-    @Test func neverShowsANegativeDelay() {
-        #expect(TestPush(sentAt: start, arrivedAt: start - 0.4).arrivalDelay == 0)
-    }
-}
-
-@Suite struct WidgetTokenTests {
-    @Test func keepsTheLastOne() throws {
-        let token = WidgetToken(in: try container())
-        #expect(token.load() == nil)
-        try token.save(Data([0x00, 0x0f, 0xa1]))
-        #expect(token.load() == "000fa1")
-        try token.save(Data([0xff]))
-        #expect(token.load() == "ff")
+    @Test func aProfileFromANewerVersionStillOpens() throws {
+        let json = ##"{"name":"Ana","color":"#ff7d6e","timeZone":"Asia/Tokyo","together":{"year":2024,"month":3,"day":15},"mood":"feliz"}"##
+        let profile = try JSONDecoder().decode(Profile.self, from: Data(json.utf8))
+        #expect(profile.together == Day(year: 2024, month: 3, day: 15))
+        #expect(profile.birthday == nil)
     }
 }

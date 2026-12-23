@@ -30,7 +30,7 @@ PIECES = {
     f"{APP}.notificationservice": [GROUPS],
 }
 SECRETS = ("APPLE_TEAM_ID", "IOS_DISTRIBUTION_P12_BASE64", "IOS_DISTRIBUTION_P12_PASSWORD",
-           "APP_STORE_CONNECT_KEY_ID", "APP_STORE_CONNECT_ISSUER_ID", "APP_STORE_CONNECT_PRIVATE_KEY_BASE64")
+           "APP_STORE_CONNECT_KEY_ID", "APP_STORE_CONNECT_ISSUER_ID", "APP_STORE_CONNECT_PRIVATE_KEY_BASE64", "DNW_SERVER")
 # Los programas que se llaman desde acá no necesitan los secretos.
 ENV = {name: value for name, value in os.environ.items() if name not in SECRETS}
 
@@ -193,7 +193,7 @@ def release(folder, keychain, identity, profiles):
     print(f"Compilando y firmando la versión {build}…", flush=True)
     run("xcodebuild", "archive", "-quiet", "-project", "ios/DNW.xcodeproj", "-scheme", "DNW", "-destination", "generic/platform=iOS",
         "-archivePath", archive, f"DEVELOPMENT_TEAM={team}", f"CODE_SIGN_IDENTITY={identity}",
-        f"OTHER_CODE_SIGN_FLAGS=--keychain {keychain}", f"CURRENT_PROJECT_VERSION={build}", show=True)
+        f"OTHER_CODE_SIGN_FLAGS=--keychain {keychain}", f"CURRENT_PROJECT_VERSION={build}", f"DNW_SERVER={os.environ['DNW_SERVER']}", show=True)
     options.write_bytes(plistlib.dumps({
         "method": "app-store-connect", "destination": "export", "signingStyle": "manual", "teamID": team, "signingCertificate": identity,
         "provisioningProfiles": {identifier: profile_name(identifier) for identifier in profiles}, "manageAppVersionAndBuildNumber": False}))
@@ -210,6 +210,8 @@ def main(action):
     absent = [name for name in SECRETS if not os.environ.get(name, "").strip()]
     if absent:
         raise SystemExit("✗ Faltan estos secretos en GitHub (Settings → Secrets and variables → Actions): " + ", ".join(absent))
+    if not re.fullmatch(r"https://[^/\s]+", os.environ["DNW_SERVER"]):
+        raise SystemExit("✗ DNW_SERVER tiene que ser la dirección https del servidor, sin barra al final.")
     folder = Path(os.environ["RUNNER_TEMP"])
     p12, key = folder / "certificate.p12", folder / f"AuthKey_{os.environ['APP_STORE_CONNECT_KEY_ID']}.p8"
     p12.write_bytes(base64.b64decode(os.environ["IOS_DISTRIBUTION_P12_BASE64"]))

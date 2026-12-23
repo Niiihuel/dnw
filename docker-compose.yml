@@ -48,6 +48,10 @@ services:
       FILES_BUCKET: dnw
       FILES_ACCESS_KEY: ${FILES_ACCESS_KEY}
       FILES_SECRET_KEY: ${FILES_SECRET_KEY}
+      # La dirección que ven los teléfonos: va firmada en los enlaces de los archivos.
+      PUBLIC_URL: ${PUBLIC_URL:?corré setup.sh}
+      # Cuántas parejas pueden usar este servidor.
+      MAX_SPACES: 1
       APP_BUNDLE_ID: io.github.niiihuel.dnw
       APNS_TEAM_ID: ${APNS_TEAM_ID:?corré setup.sh}
       APNS_KEY_ID: ${APNS_KEY_ID:?corré setup.sh}
@@ -55,6 +59,8 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       files: { condition: service_started }
+    # Solo para esta máquina: lo publica, con TLS, el túnel que apunte a este puerto.
+    ports: ["127.0.0.1:8420:3000"]
     healthcheck:
       test: wget -qO /dev/null http://127.0.0.1:3000/health
       interval: 10s

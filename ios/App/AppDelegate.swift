@@ -1,9 +1,9 @@
 import UIKit
 import UserNotifications
 
-/// Solo lo que SwiftUI todavía no cubre: el registro para recibir avisos.
+/// Solo lo que SwiftUI todavía no cubre: los avisos.
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    let model = SetupModel()
+    let session = Session()
 
     func application(
         _ application: UIApplication,
@@ -11,16 +11,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         // En cada arranque: Apple puede cambiar el token. No depende de que los avisos estén permitidos.
-        model.register()
+        application.registerForRemoteNotifications()
         return true
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        model.registered(token: deviceToken)
+        session.register(alertToken: deviceToken)
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
-        model.registrationFailed(error)
+        // Se vuelve a pedir en el próximo arranque.
+        print("Apple no entregó el token de avisos:", error.localizedDescription)
     }
 }
 
@@ -31,7 +32,20 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
     ) {
-        Task { await model.refresh() }
+        Task { await session.refresh() }
         completionHandler([.banner, .list, .sound])
+    }
+
+    /// Tocaron un aviso.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
+        let drawing = (response.notification.request.content.userInfo["drawing"] as? String).flatMap(UUID.init(uuidString:))
+        Task { @MainActor in
+            session.shown = drawing
+            completionHandler()
+        }
     }
 }

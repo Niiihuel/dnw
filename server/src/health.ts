@@ -1,7 +1,7 @@
 import { Elysia } from "elysia";
 
 /** Cada dependencia se comprueba por separado, para saber cuál falló sin abrir los logs. */
-export const app = (checks: Record<string, () => PromiseLike<unknown>>, timeout = 3000) =>
+export const health = (checks: Record<string, () => PromiseLike<unknown>>, timeout = 3000) =>
   new Elysia().get("/health", async ({ status }) => {
     const names = Object.keys(checks);
     const results = await Promise.allSettled(names.map((name) => within(timeout, async () => checks[name]!())));
