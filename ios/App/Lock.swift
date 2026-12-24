@@ -6,7 +6,7 @@ import SwiftUI
 /// El bloqueo opcional con Face ID o con el código del teléfono.
 @MainActor @Observable
 final class Lock {
-    private(set) var isOn = Privacy.store.bool(forKey: Privacy.locksKey)
+    private(set) var isOn: Bool
     private(set) var isLocked: Bool
     /// Por qué no se pudo prender.
     private(set) var problem: LocalizedStringKey?
@@ -17,7 +17,11 @@ final class Lock {
     /// Se pide solo una vez por bloqueo. Si la persona cancela, queda el botón.
     @ObservationIgnored private var hasAsked = false
 
-    init() { isLocked = isOn }
+    init() {
+        let isOn = Privacy.store.bool(forKey: Privacy.locksKey)
+        self.isOn = isOn
+        isLocked = isOn
+    }
 
     func phaseChanged(to phase: ScenePhase) {
         guard isOn else { return }

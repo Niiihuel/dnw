@@ -241,6 +241,7 @@ private struct Extras: View {
     @Binding var isShowingStickers: Bool
     @FocusState<Bool>.Binding var isWriting: Bool
     let importPhoto: (PhotosPickerItem) -> Void
+    @State private var isPickingPhoto = false
     @State private var photo: PhotosPickerItem?
 
     var body: some View {
@@ -255,8 +256,7 @@ private struct Extras: View {
                     .accessibilityIdentifier("texto")
                 Button { pad.deselect() } label: { Label { Text("Listo") } icon: { IconImage(.check) } }.buttonStyle(IconButtonStyle(isOn: true))
             } else {
-                let label = Label { Text("Agregar una foto") } icon: { IconImage(.photo) }
-                PhotosPicker(selection: $photo, matching: .images) { label }
+                Button { isPickingPhoto = true } label: { Label { Text("Agregar una foto") } icon: { IconImage(.photo) } }
                 Button {
                     pad.add(.text(Caption("", color: pad.color, placement: Placement(size: 0.15))))
                     isWriting = true
@@ -271,6 +271,7 @@ private struct Extras: View {
             }
         }
         .buttonStyle(IconButtonStyle())
+        .photosPicker(isPresented: $isPickingPhoto, selection: $photo, matching: .images)
         .onChange(of: photo) {
             guard let photo else { return }
             self.photo = nil
