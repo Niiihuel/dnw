@@ -76,8 +76,9 @@ export function api({ database, files, links, notify, maxSpaces }: Dependencies)
       if (!code) return status(404, { error: "code" });
       const who = { space: code.space_id as string, user: (code.user_id ?? body.user) as string };
       const isNew = await as(who, async (tx) => {
+        // El lugar que deja libre quien ya está: si alguien borró su cuenta, puede ser el primero.
         const added = code.user_id ? [] : await tx`insert into users (id, space_id, slot)
-          values (${who.user}, ${who.space}, 2) on conflict (id) do nothing returning id`;
+          values (${who.user}, ${who.space}, (select 3 - slot from users where id <> ${who.user} limit 1)) on conflict (id) do nothing returning id`;
         await enter(tx, who, body, token);
         return added.length > 0;
       });
@@ -136,11 +137,13 @@ export function api({ database, files, links, notify, maxSpaces }: Dependencies)
     .get("/changes", ({ me, query }) => as(me, async (tx) => {
       // Primero el contador: si algo cambia en el medio, se vuelve a pedir y no se pierde.
       const [space] = await tx`select rev from spaces`;
-      const users = await tx`select id, profile from users where rev > ${query.since} order by slot`;
+      const users = await tx`select id, profile, rev > ${query.since} as changed from users order by slot`;
       const drawings = await tx`select id, author_id, sent_at, loved_at from drawings where rev > ${query.since} and sent_at is not null order by rev`;
       return {
         rev: Number(space.rev),
-        users: users.map((row: any) => ({ id: row.id as string, profile: row.profile ? (row.profile as Buffer).toString("base64") : null })),
+        // Quiénes están. Si falta alguien que el teléfono conocía, borró su cuenta.
+        members: users.map((row: any) => row.id as string),
+        users: users.filter((row: any) => row.changed).map((row: any) => ({ id: row.id as string, profile: row.profile ? (row.profile as Buffer).toString("base64") : null })),
         drawings: drawings.map((row: any) => ({ id: row.id as string, author: row.author_id as string, sentAt: +row.sent_at, loved: row.loved_at !== null })),
       };
     }), { query: t.Object({ since: t.Integer({ minimum: 0 }) }) })
@@ -150,6 +153,19 @@ export function api({ database, files, links, notify, maxSpaces }: Dependencies)
       if (body.recovery) await tx`update users set recovery_hash = ${hash(body.recovery.proof)}, recovery_key = ${decode(body.recovery.key)} where id = ${me.user}`;
       return status(204);
     }), { body: t.Object({ profile: bytes(400_000), recovery: t.Optional(t.Object({ proof: secret, key: bytes(200) })) }) })
+
+    // Borra su perfil, su teléfono y sus dibujos. Lo de la otra persona queda; si no queda nadie, se va el espacio entero.
+    .delete("/me", async ({ me, status }) => {
+      // Primero los archivos: si algo falla, el teléfono reintenta y no queda ninguno suelto.
+      const mine = await as(me, (tx) => tx`select id from drawings where author_id = ${me.user}`);
+      await Promise.all(mine.flatMap(({ id }: { id: string }) => ["preview", "document"].map((file) => files.delete(`${me.space}/${id}/${file}`))));
+      await as(me, async (tx) => {
+        await tx`delete from users where id = ${me.user}`;
+        await tx`update spaces set rev = rev + 1`;
+        await tx`delete from spaces where not exists (select from users)`;
+      });
+      return status(204);
+    })
 
     // Un código para la otra persona: la invita si nunca entró, y si no, la deja entrar desde un teléfono nuevo.
     .post("/codes", ({ me, body }) => as(me, async (tx) => {

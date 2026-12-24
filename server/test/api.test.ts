@@ -102,7 +102,7 @@ test("uno crea el espacio, la otra persona entra con el código y recibe la clav
   expect((await call(two.token, "PUT", "/me", { profile: "ZG9z" })).status).toBe(204);
   const { body: changes } = await call(one.token, "GET", "/changes?since=0");
   expect(changes.users).toEqual([{ id: one.user, profile: "dW5v" }, { id: two.user, profile: "ZG9z" }]);
-  expect((await call(two.token, "GET", `/changes?since=${changes.rev}`)).body).toEqual({ rev: changes.rev, users: [], drawings: [] });
+  expect((await call(two.token, "GET", `/changes?since=${changes.rev}`)).body).toEqual({ rev: changes.rev, members: [one.user, two.user], users: [], drawings: [] });
 });
 
 test("el código sirve para un solo teléfono, que puede reintentar", async () => {
@@ -228,6 +228,33 @@ test("alguien de afuera no lee ni toca nada", async () => {
   await call(stranger.token, "PUT", "/push", { alert: "ab".repeat(32) });
   expect((await call(one.token, "GET", "/changes?since=0")).body).toEqual(before);
   expect(await owner`select 1 from push_tokens where space_id = ${one.space}`).toHaveLength(1);
+});
+
+test("borrar la cuenta se lleva lo propio, deja lo de la otra persona y libera el lugar", async () => {
+  const [one, two] = await pair();
+  await call(one.token, "PUT", "/me", { profile: "dW5v", recovery: { proof: random(), key: "Y2xhdmU=" } });
+  const [mine, theirs] = [await draw(one), await draw(two)];
+  const unfinished = id();
+  await file((await call(one.token, "POST", `/drawings/${unfinished}`)).body.preview, "PUT", "a medias");
+  const before = (await call(two.token, "GET", "/changes?since=0")).body;
+
+  expect((await call(one.reader, "DELETE", "/me")).status).toBe(403);
+  expect((await call(one.token, "DELETE", "/me")).status).toBe(204);
+  expect((await call(one.token, "GET", "/changes?since=0")).status).toBe(401);
+  const after = (await call(two.token, "GET", `/changes?since=${before.rev}`)).body;
+  expect(after).toEqual({ rev: before.rev + 1, members: [two.user], users: [], drawings: [] });
+  expect((await call(two.token, "GET", "/changes?since=0")).body.drawings.map((row: any) => row.id)).toEqual([theirs]);
+  const left = await storage.list({ prefix: `${one.space}/` });
+  expect(left.contents?.map(({ key }) => key).sort()).toEqual([`${one.space}/${theirs}/document`, `${one.space}/${theirs}/preview`]);
+  for (const table of ["users", "devices", "drawings"]) expect([table, (await owner`select 1 from ${owner(table)} where space_id = ${one.space}`).length]).toEqual([table, 1]);
+
+  // Puede entrar alguien de nuevo, y al irse los dos no queda nada.
+  const { status, phone: three } = await joining(await invite(two));
+  expect([status, (await call(three.token, "GET", "/changes?since=0")).body.members]).toEqual([200, [three.user, two.user]]);
+  for (const { token } of [two, three]) expect((await call(token, "DELETE", "/me")).status).toBe(204);
+  expect(await owner`select 1 from spaces where id = ${one.space}`).toHaveLength(0);
+  expect((await storage.list({ prefix: `${one.space}/` })).contents ?? []).toEqual([]);
+  expect(mine).not.toBe(theirs);
 });
 
 test("la base misma no muestra ni deja tocar filas de otro espacio, aunque la consulta se olvide del filtro", async () => {

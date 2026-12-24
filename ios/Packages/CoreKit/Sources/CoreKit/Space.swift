@@ -75,7 +75,7 @@ public final class Space {
     /// Desde un teléfono nuevo. La sesión del anterior se cierra.
     public static func recover(with code: Code, on phone: Phone) async throws -> Space {
         let space = try await enter(with: code, on: phone, phone.api.recover)
-        try phone.secrets.save(code)
+        try phone.secrets.save(recovery: code)
         return space
     }
 
@@ -99,7 +99,7 @@ public final class Space {
         if let code {
             let secrets = await code.secrets()
             recovery = .init(proof: secrets.proof, key: try secrets.wrap(key))
-            try phone.secrets.save(code)
+            try phone.secrets.save(recovery: code)
         }
         try await phone.api.save(.init(profile: try key.seal(JSONEncoder().encode(profile), as: .profile(mine.user)), recovery: recovery), mine.token)
         put(Person(id: mine.user, profile: profile))
@@ -114,6 +114,38 @@ public final class Space {
         let code = Code(.invitation)
         let secrets = await code.secrets()
         return (code, try await phone.api.newCode(proof: secrets.proof, key: secrets.wrap(key), mine.token))
+    }
+
+    // MARK: Irse
+
+    /// Deja en una carpeta todo lo del espacio: cada dibujo como imagen y como trazos, y los datos de los dos.
+    /// - Parameter progress: cuánto va, de 0 a 1.
+    public func export(to folder: URL, progress: (Double) -> Void = { _ in }) async throws {
+        let (images, strokes) = (folder.appending(path: "Dibujos"), folder.appending(path: "Trazos"))
+        for directory in [images, strokes] { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode([me.profile, partner?.profile].compactMap(\.self)).write(to: folder.appending(path: "Nosotros.json"))
+        for (index, drawing) in drawings.enumerated() {
+            let author = drawing.author == me.id ? me : partner
+            // La hora ordena los archivos. El principio del identificador separa dos del mismo segundo.
+            let moment = drawing.sentAt.formatted(.iso8601.timeSeparator(.omitted).dateTimeSeparator(.space))
+            let name = "\(moment) \((author?.profile?.name ?? "").replacing("/", with: "-")) \(drawing.id.uuidString.prefix(4))"
+            try await preview(of: drawing).write(to: images.appending(path: "\(name).jpg"))
+            try await document(of: drawing).write(to: strokes.appending(path: "\(name).plist"))
+            progress(Double(index + 1) / Double(drawings.count))
+        }
+    }
+
+    /// Borra del servidor y de este teléfono todo lo de esta persona. No se puede deshacer.
+    public func deleteAccount() async throws {
+        try await phone.api.deleteMe(mine.token)
+        phone.files.erase()
+        try phone.secrets.save(nil)
+        try phone.secrets.save(recovery: nil)
+        saved = Snapshot()
+        connection = .closed
     }
 
     // MARK: Dibujos
@@ -214,6 +246,10 @@ public final class Space {
 
     private func apply(_ changes: API.Changes) {
         guard changes.rev != saved.rev else { return }
+        // Quien falta borró su cuenta: lo suyo se va también de este teléfono.
+        for drawing in saved.drawings where !changes.members.contains(drawing.author) { phone.files.forget(drawing.id) }
+        saved.drawings.removeAll { !changes.members.contains($0.author) }
+        saved.people.removeAll { !changes.members.contains($0.id) }
         for user in changes.users {
             let profile = user.profile.flatMap { try? key.open($0, as: .profile(user.id)) }.flatMap { try? JSONDecoder().decode(Profile.self, from: $0) }
             put(Person(id: user.id, profile: profile))

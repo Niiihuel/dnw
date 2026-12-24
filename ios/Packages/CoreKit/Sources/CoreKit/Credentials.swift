@@ -40,7 +40,7 @@ public protocol SecretStore: Sendable {
     func credentials() throws -> Credentials?
     func save(_ credentials: Credentials?) throws
     func recoveryCode() throws -> Code?
-    func save(_ code: Code) throws
+    func save(recovery code: Code?) throws
 }
 
 #if canImport(Security)
@@ -84,8 +84,8 @@ public struct Keychain: SecretStore {
         try read(.recovery).flatMap { Code(.recovery, typed: String(decoding: $0, as: UTF8.self)) }
     }
 
-    public func save(_ code: Code) throws {
-        try write(Data(code.symbols.utf8), to: .recovery)
+    public func save(recovery code: Code?) throws {
+        try write(code.map { Data($0.symbols.utf8) }, to: .recovery)
     }
 
     private func read(_ item: Item) throws -> Data? {

@@ -62,6 +62,11 @@ public struct Files: Sendable {
         }
     }
 
+    /// Lo que quedaba de un dibujo que ya no existe.
+    func forget(_ drawing: UUID) {
+        for piece in Piece.allCases { try? FileManager.default.removeItem(at: cache.appending(path: "\(drawing).\(piece)")) }
+    }
+
     private var outbox: URL { shared.appending(path: "outbox", directoryHint: .isDirectory) }
 
     var draft: Data? {
@@ -78,11 +83,14 @@ public struct Files: Sendable {
     func latestImage(_ drawing: UUID) -> URL { shared.appending(path: "latest-\(drawing).jpg") }
 
     /// Borra las imágenes que ningún widget va a volver a mostrar.
-    func keepOnlyLatestImage(_ drawing: UUID) {
+    func keepOnlyLatestImage(_ drawing: UUID?) {
+        let kept = drawing.map { latestImage($0).lastPathComponent }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: shared.path())) ?? []
-        for name in names where name.hasPrefix("latest-") && name != latestImage(drawing).lastPathComponent {
-            try? FileManager.default.removeItem(at: shared.appending(path: name))
-        }
+        for name in names where name.hasPrefix("latest-") && name != kept { erase(name) }
+    }
+
+    func erase(_ name: String) {
+        try? FileManager.default.removeItem(at: shared.appending(path: name))
     }
 
     /// Al salir del espacio no queda nada.

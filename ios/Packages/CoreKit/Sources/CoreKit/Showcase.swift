@@ -33,7 +33,14 @@ public struct Showcase: Sendable {
     public func refresh() async throws -> Bool {
         guard let mine = try phone.secrets.credentials(), mine.hasEntered else { return false }
         try? await phone.widgetToken.deliver(phone.api, mine)
-        guard let latest = try await phone.api.latest(mine.reader).drawing, latest.id != item?.drawing else { return false }
+        guard let latest = try await phone.api.latest(mine.reader).drawing else {
+            // Todavía no mandó nada, o borró su cuenta: entonces tampoco queda acá.
+            guard item != nil else { return false }
+            phone.files.erase("latest.json")
+            phone.files.keepOnlyLatestImage(nil)
+            return true
+        }
+        guard latest.id != item?.drawing else { return false }
         let image = if let saved = phone.files.cached(.preview, latest.id) { saved } else {
             try await phone.open(.preview, of: latest.id, from: latest.preview, mine)
         }

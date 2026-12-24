@@ -16,7 +16,7 @@ private final class Pocket: SecretStore, @unchecked Sendable {
     func credentials() throws -> Credentials? { lock.withLock { kept } }
     func save(_ credentials: Credentials?) throws { lock.withLock { kept = credentials } }
     func recoveryCode() throws -> Code? { lock.withLock { code } }
-    func save(_ code: Code) throws { lock.withLock { self.code = code } }
+    func save(recovery code: Code?) throws { lock.withLock { self.code = code } }
 }
 
 private func phone(at url: URL? = nil, secrets: any SecretStore = Pocket(), folder: URL? = nil) throws -> Phone {
@@ -119,6 +119,44 @@ private func phone(at url: URL? = nil, secrets: any SecretStore = Pocket(), fold
         let again = try await Space.join(with: new.invite().code, on: phone())
         await again.sync()
         #expect(again.me.id == two.me.id && again.me.profile == beto)
+    }
+
+    @Test func exportsEverythingAndDeletesTheAccount() async throws {
+        let (secrets, first, second) = (Pocket(), try phone(), try phone())
+        let (one, _) = try await pair(first, second)
+        let two = try #require(try Space(restoring: second))
+        try one.send(document: Data("de Ana".utf8), preview: Data("vista 1".utf8))
+        await one.sync()
+        try two.send(document: Data("de Beto".utf8), preview: Data("vista 2".utf8))
+        await two.sync()
+        await one.sync()
+        #expect(try await Showcase(second).refresh())
+        #expect(two.drawings.count == 2 && Showcase(second).item != nil)
+        for drawing in two.drawings { _ = try await two.preview(of: drawing) }
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        var steps: [Double] = []
+        try await one.export(to: folder) { steps.append($0) }
+        #expect(steps == [0.5, 1])
+        let names = try FileManager.default.subpathsOfDirectory(atPath: folder.path()).sorted()
+        #expect(names.count == 7 && names.contains("Nosotros.json"))
+        let mine = try #require(names.first { $0.hasPrefix("Dibujos/") && $0.contains(" Ana ") && $0.hasSuffix(".jpg") })
+        #expect(try Data(contentsOf: folder.appending(path: mine)) == Data("vista 1".utf8))
+        #expect(try String(contentsOf: folder.appending(path: "Nosotros.json"), encoding: .utf8).contains("Beto"))
+
+        try await one.deleteAccount()
+        #expect(try first.secrets.credentials() == nil && first.secrets.recoveryCode() == nil)
+        #expect(try Space(restoring: first) == nil && !Showcase(first).isReady)
+        // Del otro lado desaparece lo de Ana y queda lo propio, y puede invitar de nuevo.
+        let gone = two.drawings.filter { $0.author != two.me.id }
+        await two.sync()
+        #expect(two.partner == nil && two.drawings.map(\.author) == [two.me.id])
+        #expect(second.files.cached(.preview, gone[0].id) == nil)
+        #expect(try await Showcase(second).refresh())
+        #expect(Showcase(second).item == nil && Showcase(second).image == nil)
+        let three = try await Space.join(with: two.invite().code, on: phone(secrets: secrets))
+        await three.sync()
+        #expect(three.partner?.profile == beto && three.drawings.count == 1)
     }
 
     @Test func theTokenRotatesAndALostAnswerDoesNotMatter() async throws {

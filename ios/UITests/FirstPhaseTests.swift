@@ -238,5 +238,5 @@ private final class Pocket: SecretStore, @unchecked Sendable {
     func credentials() throws -> Credentials? { lock.withLock { kept } }
     func save(_ credentials: Credentials?) throws { lock.withLock { kept = credentials } }
     func recoveryCode() throws -> Code? { lock.withLock { code } }
-    func save(_ code: Code) throws { lock.withLock { self.code = code } }
+    func save(recovery code: Code?) throws { lock.withLock { self.code = code } }
 }

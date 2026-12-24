@@ -54,6 +54,8 @@ public struct API: Sendable {
         struct User: Decodable { let id: UUID, profile: Data? }
         struct Sketch: Decodable { let id: UUID, author: UUID, sentAt: Date, loved: Bool }
         let rev: Int
+        /// Quiénes están en el espacio.
+        let members: [UUID]
         let users: [User]
         let drawings: [Sketch]
     }
@@ -70,6 +72,10 @@ public struct API: Sendable {
 
     func save(_ me: Me, _ token: Data) async throws {
         try await call("PUT", "me", token, me)
+    }
+
+    func deleteMe(_ token: Data) async throws {
+        try await call("DELETE", "me", token)
     }
 
     func newCode(proof: Data, key: Data, _ token: Data) async throws -> Date {
