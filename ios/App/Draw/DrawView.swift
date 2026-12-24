@@ -5,8 +5,7 @@ import PhotosUI
 import SwiftUI
 
 struct DrawView: View {
-    let space: Space
-    let pad: Sketchpad
+    let easel: Easel
     @State private var isShowingStickers = false
     @State private var isBusy = false
     @State private var problem: String?
@@ -14,20 +13,22 @@ struct DrawView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
+    private var space: Space { easel.space }
+    private var pad: Sketchpad { easel.pad }
+
     var body: some View {
         VStack(spacing: 14) {
             HStack(spacing: 12) {
                 Button { close() } label: { Label { Text("Cerrar") } icon: { IconImage(.close) } }.buttonStyle(IconButtonStyle())
-                Group {
-                    if let name = space.partner?.profile?.name { Text("Para \(name)") } else { Text("Un dibujo") }
-                }
-                .font(.brand(.title2)).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                title.font(.brand(.title2)).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Button("Enviar", action: send)
                     .buttonStyle(ChunkyButtonStyle(.coral, isWide: false))
-                    .disabled(pad.artwork.isEmpty || isBusy)
+                    .disabled(pad.artwork.isEmpty || isBusy || easel.isTurning)
             }
-            Board(pad: pad)
+            if !isWriting { Hint(easel: easel) }
+            Board(pad: pad, partner: space.partner?.profile)
+                .opacity(easel.isTurning ? 0.4 : 1)
                 .overlay { if isBusy { ProgressView().controlSize(.large).tint(.deep) } }
                 .frame(maxHeight: .infinity)
             if let problem { Text(problem).font(.footnote).foregroundStyle(.ink) }
@@ -45,9 +46,23 @@ struct DrawView: View {
         .task(id: pad.revision) {
             guard pad.revision > 0 else { return }
             try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled { saveDraft() }
+            if !Task.isCancelled { easel.saveDraft() }
         }
-        .onChange(of: scenePhase) { if scenePhase != .active { saveDraft() } }
+        .onChange(of: scenePhase) { if scenePhase != .active { easel.saveDraft() } }
+        // Al salir de la app la conexión se corta, así del otro lado no parece que sigue acá.
+        .task(id: scenePhase == .background) { if scenePhase != .background { await easel.run() } }
+        // Mirar cómo dibuja la otra persona no cuenta como usar el teléfono, y la pantalla se apagaría.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = easel.line != nil }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    @ViewBuilder
+    private var title: some View {
+        switch easel.kind {
+        case .own: if let name = space.partner?.profile?.name { Text("Para \(name)") } else { Text("Un dibujo") }
+        case .shared: Meeting(space: space, isTogether: easel.line?.state?.partner == true)
+        case .left, .right: Text("Tu mitad")
+        }
     }
 
     private func add(_ element: Element) {
@@ -55,13 +70,9 @@ struct DrawView: View {
         isShowingStickers = false
     }
 
-    private func saveDraft() {
-        space.draft = pad.artwork.isEmpty ? nil : try? pad.artwork.data()
-    }
-
     private func close() {
         pad.deselect()
-        saveDraft()
+        easel.saveDraft()
         dismiss()
     }
 
@@ -72,9 +83,7 @@ struct DrawView: View {
         problem = nil
         Task {
             do {
-                let (document, preview) = try await pack(pad.artwork)
-                try space.send(document: document, preview: preview)
-                space.draft = nil
+                try await easel.send()
                 dismiss()
             } catch {
                 problem = String(localized: "No se pudo guardar el dibujo. Fijate si te queda lugar en el teléfono.")
@@ -98,31 +107,90 @@ struct DrawView: View {
     }
 }
 
-// Pintar y comprimir tarda: afuera del hilo de la pantalla.
-@concurrent
-private func pack(_ artwork: Artwork) async throws -> (document: Data, preview: Data) {
-    guard let preview = Painter.preview(of: artwork) else { throw CocoaError(.fileWriteUnknown) }
-    return (try artwork.data(), preview)
-}
-
+// Achicarla tarda: afuera del hilo de la pantalla.
 @concurrent
 private func load(_ data: Data, asBackground: Bool) async -> Photo? {
     Photo(importing: data, asBackground: asBackground)
 }
 
+/// Las caras de los dos. Cuando están en la misma hoja, el corazón se une.
+private struct Meeting: View {
+    let space: Space
+    let isTogether: Bool
+
+    var body: some View {
+        CoupleView(me: space.me.profile, partner: space.partner?.profile, distance: isTogether ? 0 : 0.85, presence: isTogether ? 1 : 0.5)
+            .frame(height: 52)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 3)
+            .background(.night, in: .rect(cornerRadius: 18))
+            .animation(.spring(duration: 0.9, bounce: 0.35), value: isTogether)
+            .sensoryFeedback(.success, trigger: isTogether) { _, now in now }
+            .accessibilityElement()
+            .accessibilityLabel("Dibujar juntos")
+    }
+}
+
+/// Qué está pasando con la otra persona, o qué hay que hacer.
+private struct Hint: View {
+    let easel: Easel
+    /// Al abrir tarda un instante en conectarse: recién después se dice que no hay conexión.
+    @State private var isLate = false
+
+    var body: some View {
+        if let text {
+            text.font(.subheadline).foregroundStyle(.ink).multilineTextAlignment(.center)
+                .task(id: easel.line?.state == nil) {
+                    isLate = false
+                    try? await Task.sleep(for: .seconds(3))
+                    if !Task.isCancelled { isLate = true }
+                }
+        }
+    }
+
+    private var text: Text? {
+        let name = easel.space.partner?.profile?.name ?? ""
+        switch easel.kind {
+        case .own: return nil
+        case .left: return Text("Dibujá de tu lado. \(name) hace el otro sin ver el tuyo.")
+        case .right: return Text("\(name) ya hizo su lado. Al enviar, se ven los dos.")
+        case .shared:
+            if easel.wasJustSent { return Text("\(name) la mandó al álbum. Esta es una hoja nueva.") }
+            return switch easel.line?.state?.partner {
+            case true?: Text("\(name) está acá.")
+            case false?: Text("Esperando a \(name). Le mandamos un aviso.")
+            case nil: isLate ? Text("Sin conexión. Lo que dibujes se junta cuando vuelva.") : Text("Conectando…")
+            }
+        }
+    }
+}
+
 /// El papel, con lo dibujado y el marco de lo que está elegido.
 private struct Board: View {
     let pad: Sketchpad
+    let partner: Profile?
 
     var body: some View {
         ZStack {
             Color.paper
-            if pad.artwork.isEmpty, !pad.isDrawing {
-                Text("Dibujá acá").font(.brand(.title3)).foregroundStyle(.deep.opacity(0.35))
+            if pad.artwork.isEmpty, !pad.isDrawing, pad.partnerStroke == nil {
+                HStack(spacing: 0) {
+                    if pad.half == .right { Color.clear }
+                    Text("Dibujá acá").font(.brand(.title3)).foregroundStyle(.deep.opacity(0.35)).frame(maxWidth: .infinity)
+                    if pad.half == .left { Color.clear }
+                }
             }
             SketchCanvas(pad: pad)
                 .accessibilityLabel("Lienzo para dibujar")
                 .accessibilityAddTraits(.allowsDirectInteraction)
+            if let half = pad.half {
+                HStack(spacing: 0) {
+                    if half == .left { Color.clear }
+                    Curtain(half == .left ? .right : .left, author: partner, isMe: false)
+                    if half == .right { Color.clear }
+                }
+                .allowsHitTesting(false)
+            }
         }
         .clipShape(.rect(cornerRadius: 28))
         .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(.line, lineWidth: 2).allowsHitTesting(false) }
@@ -304,7 +372,9 @@ private struct StickerTray: View {
             own = faces.compactMap { try? Artwork(data: $0) }.compactMap { Sticker(tracing: $0) }
             for drawing in space.drawings.prefix(6) {
                 // Sin conexión aparecen solo los que ya estaban en el teléfono.
-                guard let data = try? await space.document(of: drawing), let artwork = try? Artwork(data: data), let sticker = Sticker(tracing: artwork) else { continue }
+                guard let data = try? await space.document(of: drawing), let artwork = try? Artwork(data: data) else { continue }
+                // Una mitad que falta contestar no se espía.
+                guard !artwork.isWaiting, let sticker = Sticker(tracing: artwork) else { continue }
                 own.append(sticker)
             }
         }

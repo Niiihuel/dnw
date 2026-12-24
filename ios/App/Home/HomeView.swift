@@ -9,8 +9,7 @@ struct HomeView: View {
     let session: Session
     let space: Space
     @State private var section = Section.feed
-    /// El dibujo que se está haciendo.
-    @State private var pad: Sketchpad?
+    @State private var easel: Easel?
 
     var body: some View {
         Group {
@@ -19,15 +18,22 @@ struct HomeView: View {
             case .us: UsView(session: session, space: space)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { BottomBar(section: $section, draw: draw) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { BottomBar(section: $section) { draw(.own) } }
         .background { Color.page.ignoresSafeArea() }
-        .fullScreenCover(item: $pad) { DrawView(space: space, pad: $0) }
+        .fullScreenCover(item: $easel) { DrawView(easel: $0) }
         .onChange(of: session.shown) { if session.shown != nil { section = .feed } }
+        .onChange(of: session.isAwaited, initial: true) {
+            guard session.isAwaited else { return }
+            session.isAwaited = false
+            draw(.shared)
+        }
     }
 
-    private func draw() {
-        // Sigue el que quedó a medio hacer.
-        pad = Sketchpad(space.draft.flatMap { try? Artwork(data: $0) } ?? Artwork())
+    /// Cada cosa sigue como quedó la última vez.
+    private func draw(_ kind: Easel.Kind) {
+        if case .shared = kind, easel?.line != nil { return }
+        easel?.saveDraft()
+        easel = Easel(kind, in: space)
     }
 }
 
@@ -71,13 +77,18 @@ private struct BottomBar: View {
 private struct FeedView: View {
     let session: Session
     let space: Space
-    let draw: () -> Void
+    let draw: (Easel.Kind) -> Void
     /// `nil` es el último.
     @State private var selected: UUID?
     @State private var isInviting = false
     @State private var isShowingAlbum = false
+    /// Lo que se eligió dibujar desde el álbum, que primero se tiene que cerrar.
+    @State private var next: Easel.Kind?
 
-    private var drawing: Drawing? { space.drawings.first { $0.id == selected } ?? space.drawings.first }
+    private var drawing: Drawing? {
+        // Un aviso o un widget pueden traer la mitad de uno que ya está entero.
+        space.drawings.first { $0.id == selected || $0.id.twin == selected } ?? space.drawings.first
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -88,7 +99,12 @@ private struct FeedView: View {
                         VStack(spacing: 18) {
                             if space.connection == .offline { OfflineNote() }
                             if space.partner == nil { MissingPartner { isInviting = true } }
-                            if let drawing { DrawingCard(space: space, drawing: drawing).id(drawing.id) } else { FirstDrawing(draw: draw) }
+                            if let drawing {
+                                DrawingCard(space: space, drawing: drawing, draw: draw).id(drawing.id)
+                            } else {
+                                FirstDrawing { draw(.own) }
+                            }
+                            if space.partner?.profile != nil { ForTwo(draw: draw) }
                             Together(space: space)
                             if space.drawings.count > 1 {
                                 AlbumStrip(space: space, selected: drawing?.id, pick: { show($0, with: scroller) }, open: { isShowingAlbum = true })
@@ -109,7 +125,15 @@ private struct FeedView: View {
                 .onChange(of: space.drawings.first?.id) { show(nil, with: scroller) }
             }
         }
-        .sheet(isPresented: $isShowingAlbum) { AlbumView(space: space) }
+        .sheet(isPresented: $isShowingAlbum) {
+            if let next { draw(next) }
+            next = nil
+        } content: {
+            AlbumView(space: space) {
+                next = $0
+                isShowingAlbum = false
+            }
+        }
         .fullScreenCover(isPresented: $isInviting) { InviteView(space: space) { isInviting = false } }
     }
 
@@ -135,30 +159,57 @@ private struct FeedView: View {
 struct DrawingCard: View {
     let space: Space
     let drawing: Drawing
+    let draw: (Easel.Kind) -> Void
     @State private var artwork: Artwork?
     @State private var take = 0
     @State private var isLoading = false
     @State private var problem: String?
+    @AppStorage private var isUncovered: Bool
+
+    init(space: Space, drawing: Drawing, draw: @escaping (Easel.Kind) -> Void) {
+        self.space = space
+        self.drawing = drawing
+        self.draw = draw
+        _isUncovered = AppStorage(wrappedValue: false, uncoveredKey(drawing))
+    }
 
     private var isMine: Bool { drawing.author == space.me.id }
     private var author: Profile? { (isMine ? space.me : space.partner)?.profile }
+    /// Lo hicieron entre los dos.
+    private var isOurs: Bool { space.firstHalf(of: drawing) != nil || Set(artwork?.authors ?? []).count > 1 }
+    private var isWaiting: Bool { artwork?.isWaiting ?? false }
+    private var isCovered: Bool { !isUncovered && space.firstHalf(of: drawing) != nil }
+    private var name: Text { isOurs ? Text("Los dos") : isMine ? Text("Vos") : Text(verbatim: author?.name ?? "") }
 
     var body: some View {
         VStack(spacing: 12) {
             ZStack {
                 Color.paper
-                if let artwork { ReplayView(artwork).id(take) } else { DrawingImage(space: space, drawing: drawing) }
+                if let artwork, take > 0 { ReplayView(artwork).id(take) } else { DrawingImage(space: space, drawing: drawing) }
             }
             .aspectRatio(1, contentMode: .fit)
             .clipShape(.rect(cornerRadius: 28))
             .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(.line, lineWidth: 2) }
+            .onTapGesture { if isCovered { isUncovered = true } }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("Dibujo de \(isMine ? String(localized: "vos") : author?.name ?? "")"))
+            .accessibilityLabel(isOurs ? Text("Dibujo de los dos") : Text("Dibujo de \(isMine ? String(localized: "vos") : author?.name ?? "")"))
             .accessibilityAddTraits(.isImage)
+            if isCovered {
+                Button("Destapar la mitad de \(space.partner?.profile?.name ?? "")") { isUncovered = true }
+                    .buttonStyle(.coral)
+                    .sensoryFeedback(.success, trigger: isUncovered)
+            } else if isWaiting, !isMine, let artwork {
+                Button("Hacer mi mitad") { draw(.right(drawing, artwork)) }.buttonStyle(.coral)
+            } else if isWaiting {
+                Text("Cuando \(space.partner?.profile?.name ?? "") haga su mitad, se ven las dos.").font(.subheadline).foregroundStyle(.soft)
+            }
             HStack(spacing: 10) {
-                FaceView(author, isMe: isMine).frame(width: 44)
+                HStack(spacing: -16) {
+                    FaceView(author, isMe: isMine).frame(width: 44)
+                    if isOurs { FaceView((isMine ? space.partner : space.me)?.profile, isMe: !isMine).frame(width: 44) }
+                }
                 VStack(alignment: .leading, spacing: 1) {
-                    if isMine { Text("Vos").font(.brand(.headline)) } else { Text(verbatim: author?.name ?? "").font(.brand(.headline)) }
+                    name.font(.brand(.headline))
                     if drawing.isPending {
                         Text("Sale cuando haya conexión").foregroundStyle(.soft)
                     } else {
@@ -169,16 +220,22 @@ struct DrawingCard: View {
                 .foregroundStyle(.ink)
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
-                Button(action: replay) {
-                    if isLoading { ProgressView() } else { Label { Text("Ver cómo se dibujó") } icon: { IconImage(.replay) } }
+                if !isWaiting {
+                    Button(action: replay) {
+                        if isLoading { ProgressView() } else { Label { Text("Ver cómo se dibujó") } icon: { IconImage(.replay) } }
+                    }
+                    .buttonStyle(IconButtonStyle())
+                    .disabled(isLoading || isCovered)
+                    love
                 }
-                .buttonStyle(IconButtonStyle())
-                .disabled(isLoading)
-                love
             }
             if let problem { Text(problem).font(.footnote).foregroundStyle(.soft).frame(maxWidth: .infinity, alignment: .leading) }
         }
+        // Con los trazos se sabe si es de los dos y si falta una mitad. Sin conexión, prueba de nuevo cuando vuelve.
+        .task(id: space.connection) { if artwork == nil { artwork = try? await load() } }
     }
+
+    private func load() async throws -> Artwork { try await Artwork(data: space.document(of: drawing)) }
 
     @ViewBuilder
     private var love: some View {
@@ -207,9 +264,42 @@ struct DrawingCard: View {
         guard artwork == nil else { return take += 1 }
         isLoading = true
         Task {
-            do { artwork = try Artwork(data: await space.document(of: drawing)) } catch { problem = explanation(of: error) }
+            do {
+                artwork = try await load()
+                take += 1
+            } catch {
+                problem = explanation(of: error)
+            }
             isLoading = false
         }
+    }
+}
+
+/// En este teléfono ya se destapó la mitad de la otra persona.
+private func uncoveredKey(_ drawing: Drawing) -> String { "uncovered-\(drawing.id)" }
+
+/// En uno hecho en mitades, tapa la de la otra persona hasta que se la destapa.
+private struct Cover: View {
+    let space: Space
+    let drawing: Drawing
+    @AppStorage private var isUncovered: Bool
+
+    init(space: Space, drawing: Drawing) {
+        self.space = space
+        self.drawing = drawing
+        _isUncovered = AppStorage(wrappedValue: false, uncoveredKey(drawing))
+    }
+
+    var body: some View {
+        // La izquierda es siempre de quien empezó.
+        let isLeft = drawing.author == space.me.id
+        GeometryReader { proxy in
+            let width = proxy.size.width / 2
+            Curtain(isLeft ? .left : .right, author: space.partner?.profile, isMe: false)
+                .frame(width: width)
+                .offset(x: (isLeft ? 0 : width) + (isUncovered ? (isLeft ? -width : width) : 0))
+        }
+        .animation(.spring(duration: 1, bounce: 0.15), value: isUncovered)
     }
 }
 
@@ -234,6 +324,7 @@ struct DrawingImage: View {
                     .labelStyle(.iconOnly)
                     .foregroundStyle(.deep.opacity(0.5))
             }
+            if space.firstHalf(of: drawing) != nil { Cover(space: space, drawing: drawing) }
         }
         .task(id: attempt) { await load() }
     }
@@ -249,6 +340,39 @@ struct DrawingImage: View {
         }
         Self.ready.setObject(image, forKey: key)
         phase = .ready(image)
+    }
+}
+
+/// Lo que se dibuja con la otra persona.
+private struct ForTwo: View {
+    let draw: (Easel.Kind) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        VStack(alignment: .leading, spacing: 10) {
+            Text("De a dos").font(.brand(.title2)).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+            layout {
+                option("Dibujar juntos", "En la misma hoja, a la vez", .couple) { draw(.shared) }
+                option("Mitad y mitad", "Cada uno su lado, sin ver el otro", .halves) { draw(.left) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func option(_ title: LocalizedStringKey, _ detail: LocalizedStringKey, _ icon: Icon, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                IconImage(icon)
+                Text(title)
+                Text(detail).font(.footnote).foregroundStyle(.soft)
+            }
+            .padding(.vertical, 6)
+            .frame(maxHeight: .infinity)
+        }
+        .buttonStyle(.plainChunky)
+        .accessibilityLabel(title)
+        .accessibilityHint(detail)
     }
 }
 

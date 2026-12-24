@@ -113,6 +113,10 @@ final class FirstPhaseTests: XCTestCase {
         capture("15-album")
         app.buttons["Nosotros"].tap()
         capture("16-nosotros")
+        app.buttons["Inicio"].tap()
+        try await drawTogether(with: beto)
+        try await answerAHalf(of: beto)
+        try await startAHalf(for: beto)
 
         placeWidget()
 
@@ -154,7 +158,94 @@ final class FirstPhaseTests: XCTestCase {
         XCTAssertTrue(app.buttons["Crear nuestro espacio"].waitForExistence(timeout: 20))
         await beto.sync()
         XCTAssertNil(beto.partner)
-        XCTAssertEqual(beto.drawings.map(\.author), [beto.me.id])
+        XCTAssertFalse(beto.drawings.isEmpty)
+        XCTAssertTrue(beto.drawings.allSatisfy { $0.author == beto.me.id })
+    }
+
+    /// Los dos en la misma hoja, a la vez.
+    private func drawTogether(with beto: Space) async throws {
+        reach(app.buttons["Dibujar juntos"])
+        capture("27-de-a-dos")
+        app.buttons["Dibujar juntos"].tap()
+        let paper = canvas("Lienzo para dibujar")
+        XCTAssertTrue(app.staticTexts["Esperando a Beto. Le mandamos un aviso."].waitForExistence(timeout: 15))
+        capture("28-juntos-esperando")
+
+        let line = beto.live()
+        let pad = Sketchpad(marks: [], by: beto.me.id)
+        let live = LiveDrawing(pad) { line.send($0) }
+        let running = Task { await line.run(changed: { _ in live.start() }, received: { live.receive($0) }) }
+        defer { running.cancel() }
+        try await wait("Beto no se conecta") { line.state?.partner == true }
+        XCTAssertTrue(app.staticTexts["Beto está acá."].waitForExistence(timeout: 15))
+        pad.add(.sticker(Sticker(Sticker.builtIn[0].strokes, placement: Placement(x: 0.7, y: 0.35, size: 0.4))))
+        live.flush()
+        drag(paper, (0.1, 0.75), (0.6, 0.6))
+        try await wait("el trazo de Ana no llegó") { pad.artwork.strokes.count == 1 }
+        capture("29-juntos")
+
+        // Beto la manda: para los dos empieza una hoja nueva, y el dibujo queda en el álbum.
+        let sent = pad.artwork
+        try beto.send(document: sent.data(), preview: XCTUnwrap(Painter.preview(of: sent)), id: XCTUnwrap(line.state).canvas)
+        await beto.sync()
+        XCTAssertTrue(app.staticTexts["Beto la mandó al álbum. Esta es una hoja nueva."].waitForExistence(timeout: 15))
+        capture("30-hoja-nueva")
+        tap("Cerrar")
+        XCTAssertTrue(app.descendants(matching: .any)["Dibujo de los dos"].firstMatch.waitForExistence(timeout: 15))
+    }
+
+    /// Beto hizo su mitad. Ana hace la otra sin verla, y al mandarla la destapa.
+    private func answerAHalf(of beto: Space) async throws {
+        let pad = Sketchpad(by: beto.me.id, half: .left)
+        pad.add(.sticker(Sticker(Sticker.builtIn[1].strokes, placement: Placement(size: 0.42))))
+        let cover = ImageRenderer(content: HalfCover(author: beto.me.profile).frame(width: 390, height: 390))
+        try beto.send(document: pad.artwork.data(), preview: XCTUnwrap(cover.uiImage?.jpegData(compressionQuality: 0.85)))
+        await beto.sync()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["Hacer mi mitad"].waitForExistence(timeout: 30))
+        try await Task.sleep(for: .seconds(2))
+        capture("31-falta-mi-mitad")
+        app.buttons["Hacer mi mitad"].tap()
+        drag(canvas("Lienzo para dibujar"), (0.9, 0.3), (0.2, 0.3))
+        capture("32-mi-mitad")
+        tap("Enviar")
+        let uncover = app.buttons["Destapar la mitad de Beto"]
+        XCTAssertTrue(uncover.waitForExistence(timeout: 20))
+        capture("33-tapada")
+        uncover.tap()
+        XCTAssertTrue(uncover.waitForNonExistence(timeout: 5))
+        try await Task.sleep(for: .seconds(1.5))
+        capture("34-destapada")
+        try await wait("el dibujo entero no llegó") { await beto.sync(); return beto.drawings.first?.author != beto.me.id }
+        let whole = try await Artwork(data: beto.document(of: beto.drawings[0]))
+        XCTAssertEqual(Set(whole.authors).count, 2)
+        XCTAssertFalse(whole.isWaiting)
+    }
+
+    /// Ana empieza uno en mitades y Beto lo completa.
+    private func startAHalf(for beto: Space) async throws {
+        let before = beto.drawings.count
+        reach(app.buttons["Mitad y mitad"])
+        app.buttons["Mitad y mitad"].tap()
+        drag(canvas("Lienzo para dibujar"), (0.1, 0.5), (0.8, 0.6))
+        capture("35-empiezo-yo")
+        tap("Enviar")
+        try await wait("la mitad no llegó") { await beto.sync(); return beto.drawings.count > before }
+        let first = beto.drawings[0]
+        let left = try await Artwork(data: beto.document(of: first))
+        XCTAssertTrue(left.isWaiting)
+
+        let pad = Sketchpad(by: beto.me.id, half: .right)
+        pad.add(.sticker(Sticker(Sticker.builtIn[2].strokes, placement: Placement(size: 0.42))))
+        let whole = Artwork(left: left, by: first.author, right: pad.artwork, by: beto.me.id)
+        try beto.send(document: whole.data(), preview: XCTUnwrap(Painter.preview(of: whole)), id: first.id.twin)
+        await beto.sync()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        tap("Destapar la mitad de Beto")
+        try await Task.sleep(for: .seconds(1.5))
+        capture("36-entera")
     }
 
     /// Con la cara de mentira del simulador, que scripts/simulator.sh deja registrada.

@@ -34,6 +34,7 @@ struct AlbumStrip: View {
 /// Todos los dibujos. Al tocar uno, se abre grande.
 struct AlbumView: View {
     let space: Space
+    let draw: (Easel.Kind) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -53,7 +54,7 @@ struct AlbumView: View {
             .toolbar { Button("Cerrar") { dismiss() } }
             .navigationDestination(for: UUID.self) { id in
                 if let drawing = space.drawings.first(where: { $0.id == id }) {
-                    ScrollView { DrawingCard(space: space, drawing: drawing).padding(18) }
+                    ScrollView { DrawingCard(space: space, drawing: drawing, draw: draw).padding(18) }
                         .background { Color.page.ignoresSafeArea() }
                 }
             }

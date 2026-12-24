@@ -33,13 +33,17 @@ private func complete(_ content: UNMutableNotificationContent, with showcase: Sh
     let name = Privacy.hidesContent ? nil : showcase.partner?.name
     switch content.userInfo["key"] as? String {
     case "drawing":
-        if let name { content.title = String(localized: "\(name) te mandó un dibujo") }
+        let drawing = (content.userInfo["drawing"] as? String).flatMap(UUID.init(uuidString:))
+        let isWhole = drawing.map(showcase.completesAHalf) ?? false
+        if let name { content.title = isWhole ? String(localized: "\(name) hizo la otra mitad") : String(localized: "\(name) te mandó un dibujo") }
         _ = try? await showcase.refresh()
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.lastDrawing)
-        let drawing = (content.userInfo["drawing"] as? String).flatMap(UUID.init(uuidString:))
-        if !Privacy.hidesContent, let item = showcase.item, item.drawing == drawing, let image = showcase.image, let picture = attachment(image) {
+        // Uno en mitades se destapa en la app: mostrarlo acá arruinaría la sorpresa.
+        if !Privacy.hidesContent, !isWhole, let item = showcase.item, item.drawing == drawing, let image = showcase.image, let picture = attachment(image) {
             content.attachments = [picture]
         }
+    case "live":
+        if let name { content.title = String(localized: "\(name) te espera en el lienzo") }
     case "loved":
         if let name { content.title = String(localized: "A \(name) le encantó tu dibujo") }
     default:

@@ -20,6 +20,8 @@ final class Session {
     var isSettingUp = false
     /// El dibujo que hay que mostrar, porque tocaron su aviso o su widget.
     var shown: UUID?
+    /// Tocaron el aviso de que los esperan en la hoja de los dos.
+    var isAwaited = false
 
     @ObservationIgnored let lock = Lock()
     @ObservationIgnored private var phone: Phone?

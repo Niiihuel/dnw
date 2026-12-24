@@ -52,7 +52,7 @@ extension Font {
 public enum Icon: String, Sendable {
     case home, brush, couple, close, check, share, copy, trash, offline, pending
     case move, pencil, highlighter, eraser, undo, photo, text, sticker, resize
-    case replay, heart, heartFill
+    case replay, heart, heartFill, halves
 }
 
 /// Un ícono que crece con la letra. Es decorativo: lo que se lee en voz alta es el texto que lo acompaña.

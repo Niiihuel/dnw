@@ -42,9 +42,12 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping @Sendable () -> Void
     ) {
-        let drawing = (response.notification.request.content.userInfo["drawing"] as? String).flatMap(UUID.init(uuidString:))
+        let content = response.notification.request.content.userInfo
+        let drawing = (content["drawing"] as? String).flatMap(UUID.init(uuidString:))
+        let isAwaited = content["key"] as? String == "live"
         Task { @MainActor in
             session.shown = drawing
+            session.isAwaited = isAwaited
             completionHandler()
         }
     }
