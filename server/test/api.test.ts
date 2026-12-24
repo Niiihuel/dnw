@@ -1,5 +1,5 @@
 // Los dos teléfonos y alguien de afuera, contra un PostgreSQL y un Garage de verdad: los levanta test.sh.
-import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { S3Client, SQL } from "bun";
 import { Elysia } from "elysia";
 import { join } from "node:path";
@@ -255,6 +255,104 @@ test("borrar la cuenta se lleva lo propio, deja lo de la otra persona y libera e
   expect(await owner`select 1 from spaces where id = ${one.space}`).toHaveLength(0);
   expect((await storage.list({ prefix: `${one.space}/` })).contents ?? []).toEqual([]);
   expect(mine).not.toBe(theirs);
+});
+
+/** Una conexión al lienzo compartido, y lo que le fue llegando. */
+async function connect(token?: string) {
+  if (!app.server) app.listen({ port: 0, hostname: "127.0.0.1" });
+  const line = new WebSocket(`ws://127.0.0.1:${app.server!.port}/live`, { headers: token ? { authorization: `Bearer ${token}` } : {} } as any);
+  line.binaryType = "arraybuffer";
+  const got: any[] = [];
+  let isOpen = true;
+  line.onmessage = ({ data }) => got.push(typeof data === "string" ? JSON.parse(data) : Buffer.from(data).toString());
+  line.onclose = () => { isOpen = false; };
+  lines.push(line);
+  return { got, send: (data: string | Buffer<ArrayBuffer>) => line.send(data), close: () => line.close(), get isOpen() { return isOpen; }, get isReady() { return line.readyState === WebSocket.OPEN; } };
+}
+let lines: WebSocket[] = [];
+afterEach(async () => {
+  lines.forEach((line) => line.close());
+  lines = [];
+  await app.server?.stop(true);
+});
+async function until(isDone: () => boolean) {
+  for (let turn = 0; turn < 200 && !isDone(); turn++) await Bun.sleep(10);
+  expect(isDone()).toBe(true);
+}
+
+test("lienzo en vivo: lo que manda uno le llega al otro y a nadie más", async () => {
+  const [one, two] = await pair();
+  const stranger = await create();
+  const ana = await connect(one.token);
+  await until(() => ana.got.length === 1);
+  const { canvas } = ana.got[0];
+  expect(ana.got[0]).toEqual({ canvas, partner: false });
+  expect(notices).toEqual([{ from: one.user, key: "live" }]);
+  const other = await connect(stranger.token);
+  const beto = await connect(two.token);
+  await until(() => ana.got.length === 2 && beto.got.length === 1 && other.got.length === 1);
+  expect([ana.got[1], beto.got[0], other.got[0].partner]).toEqual([{ canvas, partner: true }, { canvas, partner: true }, false]);
+  expect(other.got[0].canvas).not.toBe(canvas);
+
+  const big = "x".repeat(3_000_000);
+  ana.send(Buffer.from("trazo"));
+  ana.send("esto no es del lienzo");
+  ana.send(Buffer.from(big));
+  await until(() => beto.got.length === 3);
+  expect([beto.got[1], beto.got[2] === big]).toEqual(["trazo", true]);
+  beto.close();
+  await until(() => ana.got.length === 3);
+  expect(ana.got[2]).toEqual({ canvas, partner: false });
+  expect(other.got).toHaveLength(1);
+
+  // Se cortó la red y vuelve a entrar antes de que el servidor lo note: vale la conexión nueva.
+  const hung = await connect(two.token);
+  await until(() => hung.got.length === 1);
+  const back = await connect(two.token);
+  await until(() => !hung.isOpen && back.got.length > 0);
+  await Bun.sleep(50);
+  ana.send(Buffer.from("otro"));
+  await until(() => back.got.at(-1) === "otro");
+  expect(ana.got.at(-1)).toEqual({ canvas, partner: true });
+
+  // Volver a entrar enseguida no manda otro aviso.
+  ana.close();
+  await until(() => !ana.isOpen);
+  const again = await connect(one.token);
+  await until(() => again.got.length === 1);
+  expect(notices.filter(({ from, key }) => from === one.user && key === "live")).toHaveLength(1);
+
+  for (const token of [undefined, random(), one.reader]) {
+    const refused = await connect(token);
+    await until(() => !refused.isOpen);
+    expect(refused.got).toEqual([]);
+  }
+});
+
+test("lienzo en vivo: al mandarlo pasa a ser un dibujo, y los dos siguen en uno nuevo", async () => {
+  const [one, two] = await pair();
+  const [ana, beto] = [await connect(one.token), await connect(two.token)];
+  await until(() => ana.got.length > 0 && beto.got.at(-1)?.partner === true);
+  const { canvas } = beto.got[0];
+  await draw(one); // uno común no lo cambia
+  const { body } = await call(two.token, "POST", `/drawings/${canvas}`);
+  await Promise.all([file(body.preview, "PUT", "vista"), file(body.document, "PUT", "trazos")]);
+  // Si los dos lo mandan a la vez, queda uno.
+  expect((await call(one.token, "POST", `/drawings/${canvas}`)).status).toBe(409);
+  expect((await call(two.token, "POST", `/drawings/${canvas}/sent`)).status).toBe(204);
+  await until(() => ana.got.at(-1).canvas !== canvas && beto.got.at(-1).canvas !== canvas);
+  expect(ana.got.at(-1)).toEqual(beto.got.at(-1));
+  expect((await call(one.token, "GET", "/changes?since=0")).body.drawings.at(-1).id).toBe(canvas);
+});
+
+test("lienzo en vivo: entrar desde otro teléfono o borrar la cuenta corta la conexión", async () => {
+  const [one, two] = await pair();
+  const [ana, beto] = [await connect(one.token), await connect(two.token)];
+  await until(() => ana.isReady && beto.isReady && beto.got.length > 0);
+  expect((await joining(await invite(one))).phone.user).toBe(two.user);
+  await until(() => !beto.isOpen);
+  expect((await call(one.token, "DELETE", "/me")).status).toBe(204);
+  await until(() => !ana.isOpen);
 });
 
 test("la base misma no muestra ni deja tocar filas de otro espacio, aunque la consulta se olvide del filtro", async () => {

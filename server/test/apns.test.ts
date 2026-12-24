@@ -55,10 +55,10 @@ afterEach(() => {
 afterAll(() => void server.close());
 
 test("un aviso normal va al tema de la app", async () => {
-  expect(await send({ token: "abc123", type: "alert", payload: { aps: { alert: "hola" } }, collapseId: "x" })).toEqual({ ok: true });
+  expect(await send({ token: "abc123", type: "alert", payload: { aps: { alert: "hola" } }, collapseId: "x", expiresAt: 1_800_000_000_999 })).toEqual({ ok: true });
   expect(seen).toHaveLength(1);
   expect(seen[0]!.path).toBe("/3/device/abc123");
-  expect(seen[0]!.headers).toMatchObject({ ":method": "POST", "apns-push-type": "alert", "apns-topic": "com.example.app", "apns-collapse-id": "x" });
+  expect(seen[0]!.headers).toMatchObject({ ":method": "POST", "apns-push-type": "alert", "apns-topic": "com.example.app", "apns-collapse-id": "x", "apns-expiration": "1800000000" });
   expect(JSON.parse(seen[0]!.body)).toEqual({ aps: { alert: "hola" } });
 });
 

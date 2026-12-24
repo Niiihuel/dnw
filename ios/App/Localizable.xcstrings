@@ -1,6 +1,30 @@
 {
   "sourceLanguage": "es",
   "strings": {
+    "push.live.title": {
+      "comment": "Lo pide el servidor: server/src/notify.ts",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Te esperan en el lienzo"
+          }
+        }
+      }
+    },
+    "push.live.body": {
+      "comment": "Lo pide el servidor: server/src/notify.ts",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocá para dibujar juntos."
+          }
+        }
+      }
+    },
     "push.drawing.title": {
       "comment": "Lo pide el servidor: server/src/notify.ts",
       "extractionState": "manual",

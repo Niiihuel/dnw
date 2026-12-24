@@ -2,6 +2,7 @@
 import type { S3Client, SQL, TransactionSQL } from "bun";
 import { Elysia, t } from "elysia";
 import { type Space, within } from "./database.ts";
+import { Live } from "./live.ts";
 import type { Notice } from "./notify.ts";
 
 type Me = Space & { user: string; device: string; reader: boolean };
@@ -30,6 +31,7 @@ const hash = (base64: string) => new Bun.CryptoHasher("sha256").update(decode(ba
 
 export function api({ database, files, links, notify, maxSpaces }: Dependencies) {
   const as = <T>(who: Space, work: (tx: TransactionSQL) => Promise<T>) => within(database, who, work);
+  const live = new Live();
 
   const signed = ({ space }: Space, drawing: string, method: "GET" | "PUT") => {
     const link = (file: string) => links.presign(`${space}/${drawing}/${file}`, { method, expiresIn: 600 });
@@ -82,6 +84,7 @@ export function api({ database, files, links, notify, maxSpaces }: Dependencies)
         await enter(tx, who, body, token);
         return added.length > 0;
       });
+      live.close(who);
       if (isNew) notify(who, { key: "joined" });
       return { ...who, key: (code.wrapped_key as Buffer).toString("base64") };
     }, { body: t.Object({ lookup: secret, ...entering }) })
@@ -91,6 +94,7 @@ export function api({ database, files, links, notify, maxSpaces }: Dependencies)
       if (!found) return status(404, { error: "recovery" });
       const who = { space: found.space_id as string, user: found.user_id as string };
       await as(who, (tx) => enter(tx, who, body, token));
+      live.close(who);
       return { ...who, key: (found.wrapped_key as Buffer).toString("base64") };
     }, { body: t.Object({ proof: secret, device: uuid, reader: secret }) })
 
@@ -164,6 +168,7 @@ export function api({ database, files, links, notify, maxSpaces }: Dependencies)
         await tx`update spaces set rev = rev + 1`;
         await tx`delete from spaces where not exists (select from users)`;
       });
+      live.close(me);
       return status(204);
     })
 
@@ -185,9 +190,13 @@ export function api({ database, files, links, notify, maxSpaces }: Dependencies)
       .post("/sent", async ({ me, params, status }) => {
         const there = await Promise.all(["preview", "document"].map((file) => files.exists(`${me.space}/${params.id}/${file}`)));
         if (!there.every(Boolean)) return status(409, { error: "incomplete" });
-        const first = await as(me, (tx) => tx`update drawings set sent_at = now()
-          where id = ${params.id} and author_id = ${me.user} and sent_at is null returning id`);
+        const [first, next] = await as(me, async (tx) => [
+          await tx`update drawings set sent_at = now() where id = ${params.id} and author_id = ${me.user} and sent_at is null returning id`,
+          // Si era el lienzo compartido, el próximo empieza vacío.
+          await tx`update spaces set canvas = gen_random_uuid() where canvas = ${params.id} returning canvas`,
+        ]);
         if (first.length) notify(me, { key: "drawing", drawing: params.id });
+        if (next.length) live.tell(me, next[0].canvas);
         return status(204);
       })
       .put("/love", async ({ me, params, body, status }) => {
@@ -195,7 +204,27 @@ export function api({ database, files, links, notify, maxSpaces }: Dependencies)
           where id = ${params.id} and author_id <> ${me.user} and sent_at is not null and (loved_at is not null) <> ${body.loved} returning id`);
         if (changed.length && body.loved) notify(me, { key: "loved", drawing: params.id });
         return status(204);
-      }, { body: t.Object({ loved: t.Boolean() }) }));
+      }, { body: t.Object({ loved: t.Boolean() }) }))
+
+    .ws("/live", {
+      async open(line) {
+        const { me } = line.data;
+        live.enter(me, line);
+        if (live.shouldInvite(me)) notify(me, { key: "live" });
+        const [space] = await as(me, (tx) => tx`select canvas from spaces`);
+        live.tell(me, space.canvas);
+      },
+      message(line, message) {
+        if (Buffer.isBuffer(message)) live.pass(line.data.me, message);
+      },
+      async close(line) {
+        const { me } = line.data;
+        live.leave(me, line);
+        const [space] = await as(me, (tx) => tx`select canvas from spaces`);
+        // Sin espacio, borró su cuenta la última persona.
+        if (space) live.tell(me, space.canvas);
+      },
+    });
 
   return new Elysia().use(entrance).use(readers).use(members);
 }

@@ -3,7 +3,7 @@ import type { Push, Result } from "./apns.ts";
 import { type Space, within } from "./database.ts";
 
 /** Los textos están en ios/App/Localizable.xcstrings: el servidor no sabe quién es quién ni ve lo que se mandan. */
-export type Notice = { key: "drawing" | "loved" | "joined"; drawing?: string };
+export type Notice = { key: "drawing" | "loved" | "joined" | "live"; drawing?: string };
 
 const alert = ({ key, drawing }: Notice) => ({
   aps: {
@@ -37,7 +37,11 @@ export function notifier(database: SQL, send: (push: Push) => Promise<Result>, w
       const tokens = await within(database, from, (tx) => tx`select kind, token from push_tokens p join devices d on d.id = p.device_id
         where d.user_id <> ${from.user}` as Promise<{ kind: Push["type"]; token: string }[]>);
       await Promise.all(tokens.map(({ kind, token }) => {
-        if (kind === "alert") return deliver(from, { token, type: "alert", payload: alert(notice), collapseId: notice.drawing && `${notice.key}-${notice.drawing}` });
+        if (kind === "alert") return deliver(from, {
+          token, type: "alert", payload: alert(notice), collapseId: notice.drawing ? `${notice.key}-${notice.drawing}` : notice.key,
+          // «Te esperan en el lienzo» no sirve si llega más tarde.
+          ...(notice.key === "live" && { expiresAt: Date.now() + 5 * 60_000 }),
+        });
         // iOS da pocas actualizaciones de widget por día: se gastan solo cuando cambia lo que muestra.
         if (notice.key === "drawing") return deliver(from, { token, type: "widgets", payload: { aps: { "content-changed": true } } });
       }));

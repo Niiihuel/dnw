@@ -8,6 +8,8 @@ export type Push = {
   payload: object;
   /** Un aviso nuevo con el mismo valor reemplaza al anterior en la pantalla. */
   collapseId?: string;
+  /** Si el teléfono está apagado, Apple lo intenta hasta este momento (milisegundos). */
+  expiresAt?: number;
 };
 
 export type Result = { ok: true } | { ok: false; status: number; reason: string };
@@ -57,7 +59,7 @@ export function apns({ key, keyId, teamId, bundleId, host = "https://api.push.ap
     return current;
   }
 
-  return async function send({ token, type, payload, collapseId }: Push): Promise<Result> {
+  return async function send({ token, type, payload, collapseId, expiresAt }: Push): Promise<Result> {
     const response = await fetch(`${host}/3/device/${token}`, {
       method: "POST",
       protocol: "http2",
@@ -67,6 +69,7 @@ export function apns({ key, keyId, teamId, bundleId, host = "https://api.push.ap
         "apns-push-type": type,
         "apns-topic": type === "widgets" ? `${bundleId}.push-type.widgets` : bundleId,
         ...(collapseId && { "apns-collapse-id": collapseId }),
+        ...(expiresAt && { "apns-expiration": String(Math.floor(expiresAt / 1000)) }),
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(15_000),

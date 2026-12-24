@@ -10,6 +10,7 @@ create function my_space() returns uuid language sql stable
 create table spaces (
   id         uuid primary key,
   rev        bigint not null default 0,
+  canvas     uuid not null default gen_random_uuid(),  -- el lienzo compartido: al mandarlo pasa a ser un dibujo con este id
   created_at timestamptz not null default now()
 );
 

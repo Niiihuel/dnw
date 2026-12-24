@@ -21,7 +21,12 @@ const notify = notifier(database, apns({
   bundleId: env("APP_BUNDLE_ID"),
 }));
 
-const { server } = new Elysia({ serve: { maxRequestBodySize: 32 * 1024 * 1024 } })
+const { server } = new Elysia({
+  serve: { maxRequestBodySize: 32 * 1024 * 1024 },
+  // Un teléfono que se quedó sin red deja de figurar a los 30 segundos. Y si uno no llega a recibir, mejor cortar: al volver
+  // a conectarse se manda todo de nuevo, y así no le falta nada.
+  websocket: { idleTimeout: 30, closeOnBackpressureLimit: true },
+})
   .use(health({ database: () => database`select 1`, files: () => storage.list({ maxKeys: 1 }) }))
   .use(files({ inside, publicURL, bucket }))
   .use(api({
