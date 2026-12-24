@@ -31,6 +31,11 @@ public struct Showcase: Sendable {
         return phone.files.read(Snapshot.self, "space.json")?.people.first { $0.id != me }?.profile
     }
 
+    /// Si ese dibujo, que acaba de llegar, completa una mitad que hizo este teléfono.
+    public func completesAHalf(_ drawing: UUID) -> Bool {
+        phone.files.read(Snapshot.self, "space.json")?.drawings.contains { $0.id == drawing.twin } ?? false
+    }
+
     /// Si este teléfono ya está en un espacio.
     public var isReady: Bool { (try? phone.secrets.credentials())?.hasEntered ?? false }
 

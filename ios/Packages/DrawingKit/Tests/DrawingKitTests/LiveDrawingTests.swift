@@ -160,6 +160,41 @@ private let photo = Element.photo(Photo(image: Data(), aspect: 1, placement: Pla
         #expect(pair.areEqual && pair.ana.artwork.strokes.map(\.points.count) == [8])
     }
 
+    @Test func afterSendingOnlyWhatWasLeftOutStays() throws {
+        let (ana, beto) = (pair.ana, pair.beto)
+        draw(on: ana, 5)
+        ana.add(photo)
+        draw(on: beto, 6)
+        pair.reconnect()
+        // Beto lo manda sin llegar a recibir los dos últimos trazos de Ana.
+        let sent = try Artwork(data: beto.artwork.data())
+        draw(on: ana, 7)
+        draw(on: ana, 8)
+        let old = ana.marks
+        beto.turnPage(after: beto.marks, sent: sent)
+        #expect(beto.artwork.isEmpty && !beto.canUndo)
+        // Mientras Ana baja el dibujo que salió, Beto ya empezó la hoja nueva.
+        draw(on: beto, 9)
+        pair.two.start()
+        pair.two.flush()
+        pair.deliver()
+        ana.turnPage(after: old, sent: sent)
+        #expect(ana.artwork.strokes.map(\.points.count).sorted() == [7, 8, 9] && ana.artwork.elements.count == 3)
+        pair.reconnect()
+        #expect(pair.areEqual && beto.artwork.elements.count == 3)
+        // Si no se pudo bajar, no se pierde nada propio.
+        ana.turnPage(after: ana.marks, sent: nil)
+        #expect(ana.artwork.strokes.map(\.points.count).sorted() == [7, 8])
+    }
+
+    @Test func whatIsAddedToAHalfLandsOnItsSide() {
+        for (half, x) in [(Artwork.Half.left, 0.25), (.right, 0.75)] {
+            let pad = Sketchpad(by: UUID(), half: half)
+            pad.add(photo)
+            #expect(pad.artwork.elements[0].placement?.x == x)
+        }
+    }
+
     /// Los dos hacen cualquier cosa, y los mensajes se cruzan, se repiten, se desordenan y se pierden.
     @Test(arguments: 0..<60) func whateverHappensTheyEndUpEqual(seed: UInt64) {
         var dice = Dice(state: seed)

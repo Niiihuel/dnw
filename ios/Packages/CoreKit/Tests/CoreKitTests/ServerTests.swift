@@ -121,6 +121,76 @@ private func phone(at url: URL? = nil, secrets: any SecretStore = Pocket(), fold
         #expect(again.me.id == two.me.id && again.me.profile == beto)
     }
 
+    private func until(_ isDone: () -> Bool) async throws {
+        for _ in 0..<500 where !isDone() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(isDone())
+    }
+
+    @Test func theLineJoinsBothPhonesAndTheCanvasIsSentOnce() async throws {
+        let (one, two) = try await pair(phone(), phone())
+        let (first, second) = (one.live(), two.live())
+        var (toOne, toTwo): ([Data], [Data]) = ([], [])
+        let running = [
+            Task { await first.run(changed: { _ in }, received: { toOne.append($0) }) },
+            Task { await second.run(changed: { _ in }, received: { toTwo.append($0) }) },
+        ]
+        defer { running.forEach { $0.cancel() } }
+        try await until { first.state?.partner == true && second.state?.partner == true }
+        let canvas = try #require(first.state?.canvas)
+        #expect(second.state?.canvas == canvas)
+        #if canImport(Darwin)
+        let photo = Data(repeating: 9, count: 5_000_000)
+        #else
+        // La biblioteca de red de Swift en Linux pierde los mensajes grandes.
+        let photo = Data(repeating: 9, count: 2_000)
+        #endif
+        first.send(Data("trazo".utf8))
+        first.send(photo)
+        second.send(Data("otro".utf8))
+        try await until { toOne.count == 1 && toTwo.count == 2 }
+        #expect(toOne == [Data("otro".utf8)] && toTwo == [Data("trazo".utf8), photo])
+
+        // Los dos tocan «Enviar» casi a la vez: queda uno solo, igual en los dos teléfonos.
+        try one.send(document: Data("de Ana".utf8), preview: Data("vista de Ana".utf8), id: canvas)
+        try two.send(document: Data("de Beto".utf8), preview: Data("vista de Beto".utf8), id: canvas)
+        await one.sync()
+        await two.sync()
+        await one.sync()
+        #expect(one.connection == .online && two.connection == .online)
+        #expect(one.drawings.map(\.id) == [canvas] && one.drawings == two.drawings && !one.drawings[0].isPending)
+        #expect(try await one.document(of: one.drawings[0]) == two.document(of: two.drawings[0]))
+        #expect(try await one.preview(of: one.drawings[0]) == two.preview(of: two.drawings[0]))
+        try await until { first.state.map { $0.canvas != canvas } == true && first.state == second.state }
+
+        running[0].cancel()
+        try await until { first.state == nil && second.state?.partner == false }
+    }
+
+    @Test func twoHalvesEndUpAsOneDrawing() async throws {
+        let (first, second) = (try phone(), try phone())
+        let (one, two) = try await pair(first, second)
+        try one.send(document: Data("izquierda".utf8), preview: Data("tapada".utf8))
+        await one.sync()
+        await two.sync()
+        let half = try #require(two.drawings.first)
+        #expect(two.firstHalf(of: half) == nil && half.id.twin.twin == half.id && half.id.twin != half.id)
+        #expect(try await Showcase(second).refresh())
+
+        try two.send(document: Data("las dos".utf8), preview: Data("entero".utf8), id: half.id.twin)
+        // Ya antes de salir, y también en el widget de quien la completó.
+        #expect(two.drawings.map(\.id) == [half.id.twin] && two.firstHalf(of: two.drawings[0])?.id == half.id)
+        #expect(try Data(contentsOf: #require(Showcase(second).image)) == Data("entero".utf8))
+        #expect(!Showcase(first).completesAHalf(UUID()) && Showcase(first).completesAHalf(half.id.twin))
+        await two.sync()
+        await one.sync()
+        #expect(one.drawings == two.drawings && one.drawings.count == 1)
+        #expect(one.firstHalf(of: one.drawings[0])?.author == one.me.id)
+        #expect(try await one.document(of: one.drawings[0]) == Data("las dos".utf8))
+        #expect(try await Showcase(first).refresh())
+        #expect(try Data(contentsOf: #require(Showcase(first).image)) == Data("entero".utf8))
+        #expect(try await Showcase(second).refresh() == false)
+    }
+
     @Test func exportsEverythingAndDeletesTheAccount() async throws {
         let (secrets, first, second) = (Pocket(), try phone(), try phone())
         let (one, _) = try await pair(first, second)

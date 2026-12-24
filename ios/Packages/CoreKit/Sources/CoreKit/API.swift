@@ -114,6 +114,20 @@ public struct API: Sendable {
         try await answer("GET", "latest", token)
     }
 
+    /// La conexión del lienzo compartido, sin empezar.
+    func live(_ token: Data) -> URLSessionWebSocketTask {
+        var link = URLComponents(url: server.appending(path: "live"), resolvingAgainstBaseURL: true)!
+        link.scheme = server.scheme == "https" ? "wss" : "ws"
+        var request = URLRequest(url: link.url!)
+        request.setValue("Bearer \(token.base64EncodedString())", forHTTPHeaderField: "Authorization")
+        // Puede pasar un rato largo sin que nadie dibuje. Si está viva lo comprueba LiveLine.
+        request.timeoutInterval = 24 * 3600
+        let task = session.webSocketTask(with: request)
+        // Una foto entra en un solo mensaje. Es también el tope del servidor.
+        task.maximumMessageSize = 16 * 1024 * 1024
+        return task
+    }
+
     // MARK: Avisos
 
     enum PushKind: String { case alert, widgets }

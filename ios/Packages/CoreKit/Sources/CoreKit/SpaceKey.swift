@@ -21,13 +21,14 @@ public struct SpaceKey: Equatable, Sendable {
 
     /// Qué es lo cifrado y de quién. Va autenticado: el servidor no puede hacer pasar una cosa por otra.
     public enum Item: Sendable {
-        case profile(UUID), preview(UUID), document(UUID)
+        case profile(UUID), preview(UUID), document(UUID), live(UUID)
 
         var context: String {
             switch self {
             case .profile(let id): "profile/\(id)"
             case .preview(let id): "preview/\(id)"
             case .document(let id): "document/\(id)"
+            case .live(let canvas): "live/\(canvas)"
             }
         }
     }

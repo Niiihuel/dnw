@@ -79,6 +79,16 @@ public struct Drawing: Codable, Equatable, Identifiable, Sendable {
     public internal(set) var isPending: Bool
 }
 
+extension UUID {
+    /// En «mitad y mitad», el dibujo entero lleva el identificador de la primera mitad con un bit cambiado, y al revés. Así
+    /// los dos teléfonos saben cuáles van juntos sin bajarlos y sin contarle nada más al servidor.
+    public var twin: UUID {
+        var bytes = uuid
+        bytes.15 ^= 1
+        return UUID(uuid: bytes)
+    }
+}
+
 extension Date {
     /// Como los manda el servidor.
     public init(milliseconds: Int64) { self.init(timeIntervalSince1970: Double(milliseconds) / 1000) }

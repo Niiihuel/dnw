@@ -426,6 +426,7 @@ test("si la otra persona perdió todo, un código la deja entrar de nuevo como e
 
 test("a los 20 intentos en un minuto hay que esperar, pero la app sigue andando", async () => {
   const one = await create();
+  app = server(1);
   const results = await Promise.all(Array.from({ length: 25 }, () => joining(random())));
   expect(results.filter((result) => result.status === 429).length).toBeGreaterThanOrEqual(5);
   expect((await call(one.token, "GET", "/changes?since=0")).status).toBe(200);

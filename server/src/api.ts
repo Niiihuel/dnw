@@ -52,12 +52,13 @@ export function api({ database, files, links, notify, maxSpaces }: Dependencies)
     return token ? { token } : status(401, { error: "session" });
   });
 
+  // Veinte por minuto por cada espacio que admite.
   // shortcut: un límite para todos juntos. Si alguien lo usa para no dejar entrar a nadie, pasarlo a uno por dirección.
   const attempts: number[] = [];
   const entrance = new Elysia().use(withToken).onBeforeHandle(({ status }) => {
     const now = Date.now();
     while (attempts[0]! < now - 60_000) attempts.shift();
-    if (attempts.length >= 20) return status(429, { error: "slow-down" });
+    if (attempts.length >= 20 * maxSpaces) return status(429, { error: "slow-down" });
     attempts.push(now);
   })
     .post("/spaces", async ({ body, token, status }) => {

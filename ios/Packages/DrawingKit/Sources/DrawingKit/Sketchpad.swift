@@ -114,6 +114,23 @@ public final class Sketchpad: Identifiable {
         revision += 1
     }
 
+    /// La hoja compartida ya se mandó: sigue una en blanco, con lo propio que no llegó a entrar.
+    /// - Parameters:
+    ///   - old: lo que había cuando se mandó. Lo que apareció después ya es de la hoja nueva.
+    ///   - sent: el dibujo que salió. Sin él no se sabe qué entró, y queda todo lo propio.
+    public func turnPage(after old: [Mark], sent: Artwork?) {
+        let old = Set(old.map(\.id))
+        marks.removeAll { mark in
+            guard old.contains(mark.id) else { return false }
+            guard mark.author == author, let element = mark.element else { return true }
+            return sent?.elements.contains(element.asSaved) ?? false
+        }
+        history = []
+        if !marks.contains(where: { $0.id == selected }) { selected = nil }
+        show()
+        revision += 1
+    }
+
     public var canUndo: Bool { !history.isEmpty }
 
     public func pick(_ tool: Tool) {
@@ -197,6 +214,9 @@ public final class Sketchpad: Identifiable {
     public func add(_ element: Element) {
         deselect()
         tool = .move
+        var element = element
+        // En «mitad y mitad», el centro es el del lado propio.
+        if let half { element.placement?.x += half == .left ? -0.25 : 0.25 }
         selected = append(element)
     }
 
@@ -285,6 +305,11 @@ public final class Sketchpad: Identifiable {
         case .text(let caption): Painter.size(of: caption)
         }
     }
+}
+
+extension Element {
+    /// Los puntos se redondean al guardarlos: así queda igual al que se mandó.
+    fileprivate var asSaved: Element { (try? Artwork(data: Artwork([self]).data()))?.elements.first ?? self }
 }
 
 #if !canImport(CoreGraphics)

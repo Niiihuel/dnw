@@ -34,7 +34,20 @@ public final class Space {
     public var me: Person { saved.people.first { $0.id == mine.user } ?? Person(id: mine.user) }
     /// `nil` hasta que entra.
     public var partner: Person? { saved.people.first { $0.id != mine.user } }
-    public var drawings: [Drawing] { saved.drawings }
+    /// Del más nuevo al más viejo. De uno hecho en mitades queda solo el entero.
+    public var drawings: [Drawing] {
+        var newer = Set<UUID>()
+        return saved.drawings.filter { drawing in
+            newer.insert(drawing.id)
+            return !newer.contains(drawing.id.twin)
+        }
+    }
+
+    /// Si es uno hecho en mitades, la que se hizo primero.
+    public func firstHalf(of drawing: Drawing) -> Drawing? {
+        saved.drawings.first { $0.id == drawing.id.twin && $0.sentAt < drawing.sentAt }
+    }
+
     /// Si ya se sabe quiénes están. Recién al entrar, falta la primera respuesta del servidor.
     public var isLoaded: Bool { saved.rev > 0 }
 
@@ -155,13 +168,17 @@ public final class Space {
     // MARK: Dibujos
 
     /// Queda en el álbum y en la cola: sale ahora o cuando vuelva la conexión.
-    public func send(document: Data, preview: Data) throws {
-        let drawing = Drawing(id: UUID(), author: mine.user, sentAt: .now, loved: false, isPending: true)
+    /// - Parameter id: el del lienzo compartido, si salió de ahí: aunque lo manden los dos, es un solo dibujo. Si completa
+    ///   una mitad, el `twin` de esa mitad.
+    public func send(document: Data, preview: Data, id: UUID = UUID()) throws {
+        let drawing = Drawing(id: id, author: mine.user, sentAt: .now, loved: false, isPending: true)
         try phone.files.queue([.preview: preview, .document: document], drawing.id)
         var next = saved
         next.drawings.insert(drawing, at: 0)
         try phone.files.write(next, "space.json")
         saved = next
+        // El widget de este teléfono muestra esa mitad tapada: ahora ya se puede ver el dibujo entero.
+        if Showcase(phone).item?.drawing == id.twin { try? preview.write(to: phone.files.latestImage(id.twin), options: .atomic) }
         Task { await sync() }
     }
 
@@ -186,10 +203,30 @@ public final class Space {
         persist()
     }
 
-    /// El dibujo a medio hacer. Con `nil` se borra.
-    public var draft: Data? {
-        get { phone.files.draft }
-        set { phone.files.draft = newValue }
+    /// Lo que quedó a medio hacer.
+    public enum Draft: Sendable {
+        case own, shared, left
+        /// La mitad que le contesta a ese dibujo.
+        case right(UUID)
+
+        fileprivate var name: String {
+            switch self {
+            case .own: "own"
+            case .shared: "shared"
+            case .left: "left"
+            case .right(let first): "right-\(first)"
+            }
+        }
+    }
+
+    public func draft(_ draft: Draft) -> Data? { phone.files.draft(draft.name) }
+
+    /// Con `nil` se borra.
+    public func keep(_ data: Data?, as draft: Draft) { phone.files.keep(data, draft.name) }
+
+    /// La conexión con el otro teléfono para dibujar a la vez.
+    public func live() -> LiveLine {
+        LiveLine(key: key) { self.phone.api.live(self.mine.token) }
     }
 
     // MARK: Avisos
@@ -260,7 +297,13 @@ public final class Space {
         }
         for sketch in changes.drawings {
             let drawing = Drawing(id: sketch.id, author: sketch.author, sentAt: sketch.sentAt, loved: sketch.loved, isPending: false)
-            if let index = saved.drawings.firstIndex(where: { $0.id == sketch.id }) { saved.drawings[index] = drawing } else { saved.drawings.append(drawing) }
+            if let index = saved.drawings.firstIndex(where: { $0.id == sketch.id }) {
+                // El lienzo compartido lo mandó antes la otra persona: vale ese.
+                if saved.drawings[index].isPending, drawing.author != mine.user { phone.files.forget(drawing.id) }
+                saved.drawings[index] = drawing
+            } else {
+                saved.drawings.append(drawing)
+            }
         }
         saved.drawings.sort { $0.sentAt > $1.sentAt }
         saved.rev = changes.rev
@@ -272,7 +315,14 @@ public final class Space {
         let pending = saved.drawings.filter(\.isPending).reversed()
         for drawing in pending {
             if let preview = phone.files.queued(.preview, drawing.id), let document = phone.files.queued(.document, drawing.id) {
-                let links = try await phone.api.start(drawing.id, mine.token)
+                let links: API.Links
+                do { links = try await phone.api.start(drawing.id, mine.token) } catch APIError.refused(status: 409, _) {
+                    // La otra persona está mandando ese mismo lienzo en este momento: llega como cualquier otro dibujo suyo.
+                    phone.files.forget(drawing.id)
+                    saved.drawings.removeAll { $0.id == drawing.id }
+                    persist()
+                    continue
+                }
                 async let first: Void = phone.api.upload(key.seal(preview, as: .preview(drawing.id)), to: links.preview)
                 async let second: Void = phone.api.upload(key.seal(document, as: .document(drawing.id)), to: links.document)
                 _ = try await (first, second)

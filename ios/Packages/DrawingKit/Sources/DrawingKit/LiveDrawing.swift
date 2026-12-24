@@ -2,11 +2,11 @@ import Foundation
 
 /// El lienzo compartido, como queda guardado en el teléfono entre una vez y otra.
 public struct SharedCanvas: Codable, Sendable {
-    /// Lo da el servidor, y lo cambia cuando alguno de los dos manda el dibujo.
-    public let id: UUID
+    /// Lo da el servidor, y lo cambia cuando alguno de los dos manda el dibujo. `nil` si todavía no hubo conexión.
+    public let id: UUID?
     public let marks: [Mark]
 
-    public init(id: UUID, marks: [Mark]) {
+    public init(id: UUID?, marks: [Mark]) {
         self.id = id
         self.marks = marks
     }

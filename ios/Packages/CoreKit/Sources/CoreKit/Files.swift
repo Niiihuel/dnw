@@ -62,20 +62,20 @@ public struct Files: Sendable {
         }
     }
 
-    /// Lo que quedaba de un dibujo que ya no existe.
+    /// Lo que quedaba de un dibujo que ya no existe, o que terminó siendo otro.
     func forget(_ drawing: UUID) {
-        for piece in Piece.allCases { try? FileManager.default.removeItem(at: cache.appending(path: "\(drawing).\(piece)")) }
+        for directory in [outbox, cache] {
+            for piece in Piece.allCases { try? FileManager.default.removeItem(at: directory.appending(path: "\(drawing).\(piece)")) }
+        }
     }
 
     private var outbox: URL { shared.appending(path: "outbox", directoryHint: .isDirectory) }
 
-    var draft: Data? {
-        get { try? Data(contentsOf: shared.appending(path: "draft")) }
-        nonmutating set {
-            let file = shared.appending(path: "draft")
-            // Si no se puede guardar, el dibujo sigue en pantalla.
-            if let newValue { try? newValue.write(to: file, options: .atomic) } else { try? FileManager.default.removeItem(at: file) }
-        }
+    func draft(_ name: String) -> Data? { try? Data(contentsOf: shared.appending(path: "draft-\(name)")) }
+
+    func keep(_ draft: Data?, _ name: String) {
+        // Si no se puede guardar, el dibujo sigue en pantalla.
+        if let draft { try? draft.write(to: shared.appending(path: "draft-\(name)"), options: .atomic) } else { erase("draft-\(name)") }
     }
 
     // MARK: El dibujo de los widgets
