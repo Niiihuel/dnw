@@ -41,7 +41,7 @@ public final class Sketchpad: Identifiable {
     /// Cuántos trazos se empezaron: distingue uno del siguiente.
     @ObservationIgnored private(set) var strokeCount = 0
     /// El que está haciendo la otra persona, en un lienzo compartido.
-    var partnerStroke: Stroke?
+    public internal(set) var partnerStroke: Stroke?
 
     /// En «mitad y mitad», de qué lado se dibuja.
     public let half: Artwork.Half?
