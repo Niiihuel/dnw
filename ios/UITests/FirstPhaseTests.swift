@@ -13,6 +13,13 @@ final class FirstPhaseTests: XCTestCase {
 
     override func setUp() async throws { continueAfterFailure = false }
 
+    /// Conseguir una Mac tarda: si algo falla, que quede dicho qué había en la pantalla.
+    override func tearDown() async throws {
+        guard let run = testRun, !run.hasSucceeded else { return }
+        capture("fallo-\(run.test.name.filter(\.isLetter))")
+        print(app.debugDescription)
+    }
+
     func testADrawingGoesAndAnotherComesBack() async throws {
         app.launchArguments = spanish
         app.launch()
