@@ -30,7 +30,7 @@ enum Appearance: String, CaseIterable {
 
     var name: LocalizedStringKey {
         switch self {
-        case .system: "Como el teléfono"
+        case .system: "Automático"
         case .light: "Claro"
         case .dark: "Oscuro"
         }

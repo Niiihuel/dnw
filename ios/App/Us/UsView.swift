@@ -47,6 +47,7 @@ struct UsView: View {
                 VStack { edits }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .carded()
     }
 

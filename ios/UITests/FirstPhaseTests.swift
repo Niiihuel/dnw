@@ -271,12 +271,14 @@ final class FirstPhaseTests: XCTestCase {
         let unlock = app.buttons["Desbloquear"]
         appears(unlock, within: 10)
         inspect("25-bloqueada")
+        try await Task.sleep(for: .seconds(2))  // que el pedido llegue a salir
         showFace()
         leaves(unlock, within: 10)
         capture("26-desbloqueada")
         XCUIDevice.shared.press(.home)
         app.activate()
         appears(unlock, within: 10)
+        try await Task.sleep(for: .seconds(2))  // que el pedido llegue a salir
         showFace()
         leaves(unlock, within: 10)
     }
@@ -332,8 +334,13 @@ final class FirstPhaseTests: XCTestCase {
 
     /// Baja por la pantalla hasta que se pueda tocar.
     private func reach(_ element: XCUIElement) {
-        for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
-        if !element.isHittable { stumble("No se llega a \(element)") }
+        for _ in 0..<8 where !isInSight(element) { app.swipeUp() }
+        if !isInSight(element) { stumble("No se llega a \(element)") }
+    }
+
+    /// Por encima de la barra de abajo: tapado por ella, iOS igual dice que se puede tocar.
+    private func isInSight(_ element: XCUIElement) -> Bool {
+        element.exists && element.isHittable && element.frame.maxY < app.frame.maxY - 110
     }
 
     private func canvas(_ label: String) -> XCUIElement {
