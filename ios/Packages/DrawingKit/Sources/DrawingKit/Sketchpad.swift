@@ -1,6 +1,26 @@
 import Foundation
 import Observation
 
+/// Un lugar del lienzo y lo que hay ahí. Con esto dos teléfonos llegan al mismo dibujo, aunque los cambios se crucen, se
+/// repitan o lleguen tarde.
+public struct Mark: Codable, Equatable, Sendable {
+    /// Cuántas veces cambió, y quién lo cambió último. Vale el número más alto; si empatan, `editor` decide igual en los dos lados.
+    struct Version: Codable, Comparable, Sendable {
+        var number = 0
+        var editor: UUID
+
+        static func < (one: Self, two: Self) -> Bool { (one.number, one.editor) < (two.number, two.editor) }
+    }
+
+    let id: UUID
+    let author: UUID
+    /// Primero lo que se hizo antes. Dos cosas hechas a la vez se ordenan por `id`.
+    let order: Int
+    fileprivate(set) var version: Version
+    /// `nil` si se borró. El lugar queda, para que un cambio viejo no lo reviva.
+    fileprivate(set) var element: Element?
+}
+
 /// El dibujo mientras se hace: con qué se dibuja, qué está elegido y cómo volver atrás.
 @MainActor @Observable
 public final class Sketchpad: Identifiable {
@@ -11,8 +31,6 @@ public final class Sketchpad: Identifiable {
     public private(set) var color: String
     /// De 1 a 12.
     public var thickness: Double
-    /// Qué elemento se está moviendo.
-    public private(set) var selection: Int?
     /// Si hay un trazo empezado.
     public private(set) var isDrawing = false
     /// Cambia con cada modificación: dice cuándo volver a pintar y a guardar.
@@ -20,14 +38,80 @@ public final class Sketchpad: Identifiable {
 
     /// El trazo que se está haciendo. Cambia 120 veces por segundo y solo lo mira el lienzo.
     @ObservationIgnored private(set) var current: Stroke?
+    /// Cuántos trazos se empezaron: distingue uno del siguiente.
+    @ObservationIgnored private(set) var strokeCount = 0
+    /// El que está haciendo la otra persona, en un lienzo compartido.
+    var partnerStroke: Stroke?
 
-    private var history: [Artwork] = []
+    /// En «mitad y mitad», de qué lado se dibuja.
+    public let half: Artwork.Half?
+    /// Lo mismo que `artwork`, con lo que hace falta para juntarlo con el otro teléfono.
+    public private(set) var marks: [Mark]
+    private let author: UUID
+    /// El lugar que se está moviendo.
+    private var selected: UUID?
+    /// Lo que había, en cada paso, en los lugares que cambiaron. Volver atrás no toca lo de la otra persona.
+    private var history: [[UUID: Element?]] = []
 
-    public init(_ artwork: Artwork = Artwork(), tool: Tool = .marker, color: String = "#e8503f", thickness: Double = 4) {
+    public init(_ artwork: Artwork = Artwork(), by author: UUID = UUID(), half: Artwork.Half? = nil, tool: Tool = .marker, color: String = "#e8503f", thickness: Double = 4) {
+        marks = artwork.elements.enumerated().map { Mark(id: UUID(), author: author, order: $0, version: .init(editor: author), element: $1) }
+        self.author = author
+        self.half = half
         self.artwork = artwork
         self.tool = tool
         self.color = color
         self.thickness = thickness
+        show()
+    }
+
+    /// Un lienzo compartido, como quedó la última vez.
+    public init(marks: [Mark], by author: UUID) {
+        self.marks = marks
+        self.author = author
+        half = nil
+        artwork = Artwork()
+        tool = .marker
+        color = "#e8503f"
+        thickness = 4
+        show()
+    }
+
+    // MARK: Lugares
+
+    private var visible: [Mark] { marks.filter { $0.element != nil } }
+
+    /// Qué elemento de `artwork` se está moviendo.
+    public var selection: Int? { selected.flatMap { id in visible.firstIndex { $0.id == id } } }
+
+    private var selectedElement: Element? { marks.first { $0.id == selected }?.element }
+
+    private func show() {
+        let visible = visible
+        artwork = Artwork(visible.compactMap(\.element), left: half.map { $0 == .left ? visible.count : 0 })
+        let authors = visible.map(\.author)
+        if Set(authors).count > 1 { artwork.authors = authors }
+    }
+
+    /// Todo cambio propio pasa por acá.
+    private func set(_ id: UUID, to element: Element?) {
+        guard let index = marks.firstIndex(where: { $0.id == id }) else { return }
+        marks[index].element = element
+        marks[index].version = .init(number: marks[index].version.number + 1, editor: author)
+        show()
+        revision += 1
+    }
+
+    /// Un cambio del otro teléfono.
+    func merge(_ mark: Mark) {
+        if let index = marks.firstIndex(where: { $0.id == mark.id }) {
+            guard marks[index].version < mark.version else { return }
+            marks[index] = mark
+        } else {
+            marks.insert(mark, at: marks.firstIndex { (mark.order, mark.id) < ($0.order, $0.id) } ?? marks.endIndex)
+        }
+        if selected == mark.id, mark.element == nil { selected = nil }
+        show()
+        revision += 1
     }
 
     public var canUndo: Bool { !history.isEmpty }
@@ -40,32 +124,39 @@ public final class Sketchpad: Identifiable {
     /// Con un texto elegido, lo pinta. Con la goma o la mano, vuelve al marcador: nadie elige un color para borrar.
     public func pick(color: String) {
         self.color = color
-        if let selection, case .text(var caption) = artwork.elements[selection] {
+        if let selected, case .text(var caption) = selectedElement {
+            remember([selected])
             caption.color = color
-            remember()
-            artwork.elements[selection] = .text(caption)
+            set(selected, to: .text(caption))
         } else if tool == .eraser || tool == .move {
             pick(.marker)
         }
     }
 
     public func undo() {
-        selection = nil
-        guard let last = history.popLast() else { return }
-        artwork = last
-        revision += 1
+        selected = nil
+        for (id, element) in history.popLast() ?? [:] { set(id, to: element) }
     }
 
     public func clear() {
         guard !artwork.isEmpty else { return }
-        remember()
-        selection = nil
-        artwork = Artwork()
+        selected = nil
+        let ids = visible.map(\.id)
+        remember(ids)
+        for id in ids { set(id, to: nil) }
     }
 
-    private func remember() {
-        history.append(artwork)
-        revision += 1
+    /// Un paso atrás va a dejar estos lugares como están ahora.
+    private func remember(_ ids: [UUID]) {
+        history.append(Dictionary(uniqueKeysWithValues: marks.filter { ids.contains($0.id) }.map { ($0.id, $0.element) }))
+    }
+
+    private func append(_ element: Element) -> UUID {
+        let mark = Mark(id: UUID(), author: author, order: (marks.last?.order ?? -1) + 1, version: .init(editor: author))
+        marks.append(mark)
+        remember([mark.id])
+        set(mark.id, to: element)
+        return mark.id
     }
 
     // MARK: Trazos
@@ -78,6 +169,7 @@ public final class Sketchpad: Identifiable {
         case .marker, .move: (.marker, 1)
         }
         current = Stroke(brush: brush, color: color, width: thickness * factor / 100)
+        strokeCount += 1
         isDrawing = true
     }
 
@@ -91,8 +183,7 @@ public final class Sketchpad: Identifiable {
         guard let stroke = current else { return }
         cancel()
         guard !stroke.points.isEmpty else { return }
-        remember()
-        artwork.elements.append(.stroke(stroke))
+        _ = append(.stroke(stroke))
     }
 
     func cancel() {
@@ -105,28 +196,25 @@ public final class Sketchpad: Identifiable {
     /// Lo agrega arriba de todo y lo deja elegido, para acomodarlo.
     public func add(_ element: Element) {
         deselect()
-        remember()
-        artwork.elements.append(element)
         tool = .move
-        selection = artwork.elements.indices.last
+        selected = append(element)
     }
 
     public func removeSelection() {
-        guard let selection else { return }
-        remember()
-        artwork.elements.remove(at: selection)
-        self.selection = nil
+        guard let selected else { return }
+        remember([selected])
+        self.selected = nil
+        set(selected, to: nil)
     }
 
-    /// Un texto que quedó vacío desaparece solo.
+    /// Un texto que quedó vacío desaparece solo, como si nunca hubiera estado.
     public func deselect() {
-        guard let selection else { return }
-        self.selection = nil
-        if case .text(let caption) = artwork.elements[selection], caption.lines.isEmpty {
-            artwork.elements.remove(at: selection)
-            _ = history.popLast()
-            revision += 1
+        guard let selected else { return }
+        if case .text(let caption) = selectedElement, caption.lines.isEmpty {
+            history.removeAll { Array($0.keys) == [selected] }
+            set(selected, to: nil)
         }
+        self.selected = nil
     }
 
     /// Elige lo de más arriba que haya en ese punto, si hay algo.
@@ -137,17 +225,15 @@ public final class Sketchpad: Identifiable {
             let (cosine, sine) = (cos(placement.angle), sin(placement.angle))
             return abs(dx * cosine + dy * sine) < size.width / 2 + 0.04 && abs(dy * cosine - dx * sine) < size.height / 2 + 0.04
         }
-        guard hit != selection else { return }
-        // Sacar un texto vacío corre los índices de lo que está más arriba.
-        let count = artwork.elements.count
-        let old = selection ?? count
+        let id = hit.map { visible[$0].id }
+        guard id != selected else { return }
         deselect()
-        selection = hit.map { $0 > old ? $0 - (count - artwork.elements.count) : $0 }
+        selected = id
     }
 
     /// Un solo paso atrás por gesto, aunque mueva cien veces.
     public func beginMoving() {
-        if selection != nil { remember() }
+        if let selected { remember([selected]) }
     }
 
     func move(x: Double, y: Double) {
@@ -165,23 +251,22 @@ public final class Sketchpad: Identifiable {
     }
 
     private func change(_ work: (inout Placement) -> Void) {
-        guard let selection, var placement = artwork.elements[selection].placement else { return }
+        guard let selected, var element = selectedElement, var placement = element.placement else { return }
         work(&placement)
-        artwork.elements[selection].placement = placement
-        revision += 1
+        element.placement = placement
+        set(selected, to: element)
     }
 
     /// Lo que dice el texto elegido. `nil` si lo elegido no es un texto.
     public var caption: String? {
         get {
-            guard let selection, case .text(let caption) = artwork.elements[selection] else { return nil }
+            guard case .text(let caption) = selectedElement else { return nil }
             return caption.text
         }
         set {
-            guard let newValue, let selection, case .text(var caption) = artwork.elements[selection], caption.text != newValue else { return }
+            guard let newValue, let selected, case .text(var caption) = selectedElement, caption.text != newValue else { return }
             caption.text = String(newValue.prefix(60))
-            artwork.elements[selection] = .text(caption)
-            revision += 1
+            set(selected, to: .text(caption))
         }
     }
 

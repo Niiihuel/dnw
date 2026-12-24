@@ -10,15 +10,17 @@ private final class Bitmap {
     private var pixels = 0
     private var image: UIImage?
 
-    func image(of elements: ArraySlice<Element>, pixels: Int) -> UIImage? {
+    /// - Parameter end: hasta qué elemento, sin incluirlo.
+    func image(of artwork: Artwork, upTo end: Int, pixels: Int) -> UIImage? {
+        let elements = artwork.elements[..<end]
         if pixels != self.pixels || !elements.starts(with: painted) {
             context = Painter.canvas(pixels: pixels)
             self.pixels = pixels
             painted = []
             image = nil
         }
-        if let context, elements.count > painted.count {
-            for element in elements.dropFirst(painted.count) { Painter.paint(element, in: context, side: CGFloat(pixels)) }
+        if let context, end > painted.count {
+            for index in painted.count..<end { Painter.paint(index, of: artwork, in: context, side: CGFloat(pixels)) }
             painted = Array(elements)
             image = context.makeImage().map { UIImage(cgImage: $0) }
         }
@@ -43,10 +45,12 @@ public struct SketchCanvas: UIViewRepresentable {
     private let pad: Sketchpad
     // Se lee al armar la vista, así SwiftUI sabe que tiene que actualizarla.
     private let revision: Int
+    private let partnerPoints: Int?
 
     public init(pad: Sketchpad) {
         self.pad = pad
         revision = pad.revision
+        partnerPoints = pad.partnerStroke?.points.count
     }
 
     public func makeUIView(context: Context) -> UIView { SketchView(pad: pad) }
@@ -76,8 +80,10 @@ private final class SketchView: UIView {
     override func draw(_ rect: CGRect) {
         let pixels = Int((bounds.width * traitCollection.displayScale).rounded())
         guard pixels > 0, let context = UIGraphicsGetCurrentContext() else { return }
-        bitmap.image(of: pad.artwork.elements[...], pixels: pixels)?.draw(in: bounds)
-        if let stroke = pad.current { Painter.paint(stroke, in: context, side: bounds.width) }
+        bitmap.image(of: pad.artwork, upTo: pad.artwork.elements.count, pixels: pixels)?.draw(in: bounds)
+        Painter.within(pad.half, in: context, side: bounds.width) {
+            for stroke in [pad.partnerStroke, pad.current].compactMap(\.self) { Painter.paint(stroke, in: context, side: bounds.width) }
+        }
     }
 
     // MARK: Toques
@@ -215,8 +221,8 @@ private final class PlayerView: UIView {
         guard pixels > 0, let context = UIGraphicsGetCurrentContext() else { return }
         let elements = artwork.elements
         let done = elements.indices.first { replay.progress(of: $0, at: elapsed) < 1 } ?? elements.endIndex
-        bitmap.image(of: elements[..<done], pixels: pixels)?.draw(in: bounds)
-        if done < elements.endIndex { Painter.paint(elements[done], in: context, side: bounds.width, progress: replay.progress(of: done, at: elapsed)) }
+        bitmap.image(of: artwork, upTo: done, pixels: pixels)?.draw(in: bounds)
+        if done < elements.endIndex { Painter.paint(done, of: artwork, in: context, side: bounds.width, progress: replay.progress(of: done, at: elapsed)) }
     }
 }
 #endif

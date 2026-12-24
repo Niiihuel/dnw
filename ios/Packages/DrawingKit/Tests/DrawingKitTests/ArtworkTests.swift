@@ -51,6 +51,23 @@ private func line(_ count: Int = 5, seconds: Double = 1, brush: Stroke.Brush = .
         #expect(throws: (any Error).self) { try Artwork(data: Data("cualquier cosa".utf8)) }
     }
 
+    @Test func twoHalvesMakeOneDrawing() throws {
+        let (ana, beto) = (UUID(), UUID())
+        let half = Artwork([.stroke(line()), .stroke(line(9))], left: 2)
+        #expect(half.isWaiting && !Artwork([.stroke(line())]).isWaiting)
+        #expect(try Artwork(data: half.data()).isWaiting)
+        let whole = Artwork(left: half, by: ana, right: Artwork([.stroke(line(7))], left: 0), by: beto)
+        #expect(!whole.isWaiting && (0..<3).map(whole.half) == [.left, .left, .right] && whole.authors == [ana, ana, beto])
+
+        // Una versión más nueva puso algo que esta no conoce: cada cosa sigue siendo de quien era, y de su lado.
+        var list = try PropertyListSerialization.propertyList(from: whole.data(), format: nil) as! [String: Any]
+        var elements = list["elements"] as! [Any]
+        elements[0] = ["hologram": ["_0": ["depth": 3]]]
+        list["elements"] = elements
+        let back = try Artwork(data: PropertyListSerialization.data(fromPropertyList: list, format: .binary, options: 0))
+        #expect(back.strokes.map(\.points.count) == [9, 7] && back.authors == [ana, beto] && back.left == 1)
+    }
+
     @Test(arguments: [("hola", ["hola"]), ("te extraño un montón mi amor", ["te extraño un", "montón mi", "amor"]), ("  \n ", []), ("supercalifragilístico sí", ["supercalifragilístico", "sí"])])
     func splitsTextInShortLines(text: String, lines: [String]) {
         #expect(Caption(text, color: "#000000").lines == lines)

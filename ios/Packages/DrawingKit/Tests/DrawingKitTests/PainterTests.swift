@@ -33,6 +33,17 @@ import UniformTypeIdentifiers
         #expect(isClose(found[0], [255, 0, 0, 255]) && found[1] == [0, 0, 0, 0])
     }
 
+    @Test func eachHalfStaysOnItsSide() throws {
+        let everywhere = { (color: String) in Artwork([.stroke(self.stroke(color, from: (0, 0.5), to: (1, 0.5)))]) }
+        let eraser = Artwork([.stroke(stroke("#000000", from: (0, 0.5), to: (1, 0.5), brush: .eraser))])
+        let places = [(0.45, 0.5), (0.55, 0.5)]
+        let both = Artwork(left: everywhere("#ff0000"), by: UUID(), right: everywhere("#0000ff"), by: UUID())
+        let found = try colors(#require(Painter.image(of: both, pixels: 400)), at: places)
+        #expect(isClose(found[0], [255, 0, 0, 255]) && isClose(found[1], [0, 0, 255, 255]))
+        let erased = Artwork(left: everywhere("#ff0000"), by: UUID(), right: eraser, by: UUID())
+        #expect(try isClose(colors(#require(Painter.image(of: erased, pixels: 400)), at: places)[0], [255, 0, 0, 255]))
+    }
+
     @Test func theEraserTakesTheDrawingAndNotThePaper() throws {
         let artwork = Artwork([.stroke(stroke("#0000ff", from: (0.1, 0.5), to: (0.9, 0.5))), .stroke(stroke("#000000", from: (0.5, 0.2), to: (0.5, 0.8), brush: .eraser))])
         let preview = try #require(Painter.preview(of: artwork))

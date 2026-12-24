@@ -4,9 +4,29 @@ import Foundation
 ///
 /// Las medidas van de 0 a 1 sobre el lado del lienzo, que es cuadrado: se ve igual en cualquier tamaño.
 public struct Artwork: Equatable, Sendable {
-    public var elements: [Element]
+    public enum Half: Sendable { case left, right }
 
-    public init(_ elements: [Element] = []) { self.elements = elements }
+    public var elements: [Element]
+    /// Quién hizo cada elemento. Vacío si fue una sola persona: la que lo mandó.
+    public internal(set) var authors: [UUID] = []
+    /// En «mitad y mitad», cuántos elementos son del lado izquierdo; los que siguen son del derecho. Ninguno se sale del suyo.
+    public internal(set) var left: Int?
+
+    public init(_ elements: [Element] = [], left: Int? = nil) {
+        self.elements = elements
+        self.left = left
+    }
+
+    /// Las dos mitades juntas.
+    public init(left: Artwork, by one: UUID, right: Artwork, by two: UUID) {
+        self.init(left.elements + right.elements, left: left.elements.count)
+        authors = left.elements.map { _ in one } + right.elements.map { _ in two }
+    }
+
+    /// Si falta que la otra persona haga su mitad.
+    public var isWaiting: Bool { left == elements.count }
+
+    func half(of index: Int) -> Half? { left.map { index < $0 ? .left : .right } }
 
     public var isEmpty: Bool { elements.isEmpty }
 
@@ -134,20 +154,33 @@ public struct Sticker: Codable, Equatable, Sendable {
 // MARK: - Cómo se guarda
 
 extension Artwork: Codable {
-    private enum Key: CodingKey { case elements }
+    private enum Key: CodingKey { case elements, authors, left }
 
     public init(from decoder: any Decoder) throws {
-        var list = try decoder.container(keyedBy: Key.self).nestedUnkeyedContainer(forKey: .elements)
+        let container = try decoder.container(keyedBy: Key.self)
+        let everyone = try container.decodeIfPresent([UUID].self, forKey: .authors) ?? []
+        let half = try container.decodeIfPresent(Int.self, forKey: .left)
+        var list = try container.nestedUnkeyedContainer(forKey: .elements)
         elements = []
+        left = half
         while !list.isAtEnd {
-            // Lo que agregue una versión más nueva se saltea: el resto del dibujo se ve igual.
-            if let element = try? list.decode(Element.self) { elements.append(element) } else { _ = try list.decode(Unknown.self) }
+            let index = list.currentIndex
+            if let element = try? list.decode(Element.self) {
+                elements.append(element)
+                if everyone.indices.contains(index) { authors.append(everyone[index]) }
+            } else {
+                // Lo que agregue una versión más nueva se saltea: el resto del dibujo se ve igual.
+                _ = try list.decode(Unknown.self)
+                if let half, index < half { left = left.map { $0 - 1 } }
+            }
         }
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: Key.self)
         try container.encode(elements, forKey: .elements)
+        if !authors.isEmpty { try container.encode(authors, forKey: .authors) }
+        try container.encodeIfPresent(left, forKey: .left)
     }
 
     private struct Unknown: Decodable { init(from decoder: any Decoder) throws {} }

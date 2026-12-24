@@ -18,13 +18,24 @@ private typealias SystemFont = NSFont
 /// Espera el origen arriba a la izquierda, como UIKit y SwiftUI.
 public enum Painter {
     /// - Parameter progress: cuánto se ve, de 0 a 1, mientras se repite.
-    static func paint(_ element: Element, in context: CGContext, side: CGFloat, progress: Double = 1) {
-        switch element {
-        case .stroke(let stroke): paint(stroke, in: context, side: side, progress: progress)
-        case .photo(let photo): at(photo.placement, in: context, side: side, progress: progress) { paint(photo, in: context, side: side) }
-        case .text(let caption): at(caption.placement, in: context, side: side, progress: progress) { paint(caption, in: context, side: side) }
-        case .sticker(let sticker): at(sticker.placement, in: context, side: side, progress: progress) { paint(sticker, in: context, side: side) }
+    static func paint(_ index: Int, of artwork: Artwork, in context: CGContext, side: CGFloat, progress: Double = 1) {
+        within(artwork.half(of: index), in: context, side: side) {
+            switch artwork.elements[index] {
+            case .stroke(let stroke): paint(stroke, in: context, side: side, progress: progress)
+            case .photo(let photo): at(photo.placement, in: context, side: side, progress: progress) { paint(photo, in: context, side: side) }
+            case .text(let caption): at(caption.placement, in: context, side: side, progress: progress) { paint(caption, in: context, side: side) }
+            case .sticker(let sticker): at(sticker.placement, in: context, side: side, progress: progress) { paint(sticker, in: context, side: side) }
+            }
         }
+    }
+
+    /// En «mitad y mitad», lo que se pinta no pasa al otro lado.
+    static func within(_ half: Artwork.Half?, in context: CGContext, side: CGFloat, paint: () -> Void) {
+        guard let half else { return paint() }
+        context.saveGState()
+        context.clip(to: CGRect(x: half == .left ? 0 : side / 2, y: 0, width: side / 2, height: side))
+        paint()
+        context.restoreGState()
     }
 
     static func paint(_ stroke: Stroke, in context: CGContext, side: CGFloat, progress: Double = 1) {
@@ -184,7 +195,7 @@ public enum Painter {
     /// El dibujo solo, sin papel.
     public static func image(of artwork: Artwork, pixels: Int) -> CGImage? {
         guard let context = canvas(pixels: pixels) else { return nil }
-        for element in artwork.elements { paint(element, in: context, side: CGFloat(pixels)) }
+        for index in artwork.elements.indices { paint(index, of: artwork, in: context, side: CGFloat(pixels)) }
         return context.makeImage()
     }
 
