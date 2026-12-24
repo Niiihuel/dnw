@@ -136,6 +136,51 @@ final class FirstPhaseTests: XCTestCase {
         _ = canvas("Lienzo para dibujar")
         capture("21-dibujar-letra-grande")
         XCUIDevice.shared.appearance = .light
+
+        // Se lleva una copia de todo y borra su cuenta. A Beto le queda lo suyo.
+        app.terminate()
+        app.launchArguments = spanish
+        app.launch()
+        tap("Nosotros")
+        let copy = app.buttons["Preparar la copia"]
+        reach(copy)
+        capture("22-privacidad")
+        copy.tap()
+        XCTAssertTrue(app.buttons["Guardar la copia"].waitForExistence(timeout: 30))
+        reach(app.buttons["Borrar todo lo mío"])
+        capture("23-copia-y-borrar")
+        app.buttons["Borrar todo lo mío"].tap()
+        tap("Borrar para siempre")
+        XCTAssertTrue(app.buttons["Crear nuestro espacio"].waitForExistence(timeout: 20))
+        await beto.sync()
+        XCTAssertNil(beto.partner)
+        XCTAssertEqual(beto.drawings.map(\.author), [beto.me.id])
+    }
+
+    /// Con la cara de mentira del simulador, que scripts/simulator.sh deja registrada.
+    func testTheLockOpensWithAFace() async throws {
+        app.launchArguments = spanish + ["-\(Privacy.locksKey)", "YES"]
+        app.launch()
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if permission.waitForExistence(timeout: 8) {
+            capture("24-permiso-face-id")
+            permission.buttons.allElementsBoundByIndex.last?.tap()
+        }
+        let unlock = app.buttons["Desbloquear"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        capture("25-bloqueada")
+        showFace()
+        XCTAssertTrue(unlock.waitForNonExistence(timeout: 10))
+        capture("26-desbloqueada")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        showFace()
+        XCTAssertTrue(unlock.waitForNonExistence(timeout: 10))
+    }
+
+    private func showFace() {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("com.apple.BiometricKit_Sim.pearl.match" as CFString), nil, nil, true)
     }
 
     // MARK: La otra persona
@@ -159,6 +204,12 @@ final class FirstPhaseTests: XCTestCase {
         let button = app.buttons[label].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 15), "No aparece el botón \(label)")
         button.tap()
+    }
+
+    /// Baja por la pantalla hasta que se pueda tocar.
+    private func reach(_ element: XCUIElement) {
+        for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
+        XCTAssertTrue(element.isHittable, "No se llega a \(element)")
     }
 
     private func canvas(_ label: String) -> XCUIElement {

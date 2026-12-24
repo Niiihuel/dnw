@@ -142,9 +142,14 @@ private func phone(at url: URL? = nil, secrets: any SecretStore = Pocket(), fold
         #expect(names.count == 7 && names.contains("Nosotros.json"))
         let mine = try #require(names.first { $0.hasPrefix("Dibujos/") && $0.contains(" Ana ") && $0.hasSuffix(".jpg") })
         #expect(try Data(contentsOf: folder.appending(path: mine)) == Data("vista 1".utf8))
+        #expect(mine.contains(/^Dibujos\/\d{4}-\d\d-\d\d \d{6} Ana [0-9A-F]{4}\.jpg$/))
         #expect(try String(contentsOf: folder.appending(path: "Nosotros.json"), encoding: .utf8).contains("Beto"))
 
+        // Aunque justo se esté sincronizando, no queda nada escrito.
+        async let busy: Void = one.sync()
         try await one.deleteAccount()
+        await busy
+        #expect(first.files.read(Snapshot.self, "space.json") == nil)
         #expect(try first.secrets.credentials() == nil && first.secrets.recoveryCode() == nil)
         #expect(try Space(restoring: first) == nil && !Showcase(first).isReady)
         // Del otro lado desaparece lo de Ana y queda lo propio, y puede invitar de nuevo.

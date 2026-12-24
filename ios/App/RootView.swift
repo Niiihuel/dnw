@@ -19,6 +19,7 @@ struct RootView: View {
             }
         }
         .onOpenURL { session.open($0) }
+        .onChange(of: scenePhase, initial: true) { _, phase in session.lock.phaseChanged(to: phase) }
         .task(id: scenePhase) {
             if scenePhase == .active { await session.refresh() }
         }

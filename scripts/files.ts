@@ -10,6 +10,10 @@ Bun.serve({
       files.set(pathname, await request.blob());
       return new Response();
     }
+    if (request.method === "DELETE") {
+      files.delete(pathname);
+      return new Response(null, { status: 204 });
+    }
     // Lo que pregunta /health: la lista del bucket.
     if (pathname.split("/").filter(Boolean).length < 2) {
       return new Response("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>", { headers: { "content-type": "application/xml" } });

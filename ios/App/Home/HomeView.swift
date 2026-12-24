@@ -16,7 +16,7 @@ struct HomeView: View {
         Group {
             switch section {
             case .feed: FeedView(session: session, space: space, draw: draw)
-            case .us: UsView(space: space)
+            case .us: UsView(session: session, space: space)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { BottomBar(section: $section, draw: draw) }

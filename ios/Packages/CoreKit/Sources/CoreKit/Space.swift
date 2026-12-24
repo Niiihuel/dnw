@@ -126,11 +126,13 @@ public final class Space {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
+        let style = Date.ISO8601FormatStyle(dateTimeSeparator: .space, timeSeparator: .omitted, timeZone: .current)
+            .year().month().day().time(includingFractionalSeconds: false)
         try encoder.encode([me.profile, partner?.profile].compactMap(\.self)).write(to: folder.appending(path: "Nosotros.json"))
         for (index, drawing) in drawings.enumerated() {
             let author = drawing.author == me.id ? me : partner
-            // La hora ordena los archivos. El principio del identificador separa dos del mismo segundo.
-            let moment = drawing.sentAt.formatted(.iso8601.timeSeparator(.omitted).dateTimeSeparator(.space))
+            // La hora de acá ordena los archivos. El principio del identificador separa dos del mismo segundo.
+            let moment = drawing.sentAt.formatted(style)
             let name = "\(moment) \((author?.profile?.name ?? "").replacing("/", with: "-")) \(drawing.id.uuidString.prefix(4))"
             try await preview(of: drawing).write(to: images.appending(path: "\(name).jpg"))
             try await document(of: drawing).write(to: strokes.appending(path: "\(name).plist"))
@@ -141,6 +143,8 @@ public final class Space {
     /// Borra del servidor y de este teléfono todo lo de esta persona. No se puede deshacer.
     public func deleteAccount() async throws {
         try await phone.api.deleteMe(mine.token)
+        // Si justo se estaba sincronizando, que termine: volvería a escribir lo que se borra.
+        await running?.value
         phone.files.erase()
         try phone.secrets.save(nil)
         try phone.secrets.save(recovery: nil)

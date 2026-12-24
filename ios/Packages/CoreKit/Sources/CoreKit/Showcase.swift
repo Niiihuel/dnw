@@ -8,6 +8,12 @@ public struct Showcase: Sendable {
         public let drawing: UUID
         public let author: UUID
         public let sentAt: Date
+
+        public init(drawing: UUID, author: UUID, sentAt: Date) {
+            self.drawing = drawing
+            self.author = author
+            self.sentAt = sentAt
+        }
     }
 
     private let phone: Phone

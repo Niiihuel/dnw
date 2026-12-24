@@ -10,6 +10,7 @@ struct UsView: View {
         var id: Self { self }
     }
 
+    let session: Session
     let space: Space
     @State private var sheet: Sheet?
     @AppStorage(Appearance.key) private var appearance = Appearance.system
@@ -21,8 +22,11 @@ struct UsView: View {
                 me
                 look
                 NoticesCard()
+                PrivacyCard(lock: session.lock)
                 RecoveryCard(space: space)
                 again
+                ExportCard(space: space)
+                DeleteCard(session: session)
             }
             .padding(18)
             .padding(.bottom, 20)

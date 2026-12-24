@@ -30,14 +30,14 @@ final class NotificationService: UNNotificationServiceExtension {
 }
 
 private func complete(_ content: UNMutableNotificationContent, with showcase: Showcase) async {
-    let name = showcase.partner?.name
+    let name = Privacy.hidesContent ? nil : showcase.partner?.name
     switch content.userInfo["key"] as? String {
     case "drawing":
         if let name { content.title = String(localized: "\(name) te mandó un dibujo") }
         _ = try? await showcase.refresh()
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.lastDrawing)
         let drawing = (content.userInfo["drawing"] as? String).flatMap(UUID.init(uuidString:))
-        if let item = showcase.item, item.drawing == drawing, let image = showcase.image, let picture = attachment(image) {
+        if !Privacy.hidesContent, let item = showcase.item, item.drawing == drawing, let image = showcase.image, let picture = attachment(image) {
             content.attachments = [picture]
         }
     case "loved":

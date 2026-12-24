@@ -70,6 +70,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         # Solo usa el cifrado que trae iOS, que está exento de trámite.
         ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: Para abrir la app con tu cara, si prendés el bloqueo.
     entitlements:
       properties:
         aps-environment: production

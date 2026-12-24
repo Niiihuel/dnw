@@ -255,7 +255,8 @@ private struct Extras: View {
                     .accessibilityIdentifier("texto")
                 Button { pad.deselect() } label: { Label { Text("Listo") } icon: { IconImage(.check) } }.buttonStyle(IconButtonStyle(isOn: true))
             } else {
-                PhotosPicker(selection: $photo, matching: .images) { Label { Text("Agregar una foto") } icon: { IconImage(.photo) } }
+                let label = Label { Text("Agregar una foto") } icon: { IconImage(.photo) }
+                PhotosPicker(selection: $photo, matching: .images) { label }
                 Button {
                     pad.add(.text(Caption("", color: pad.color, placement: Placement(size: 0.15))))
                     isWriting = true

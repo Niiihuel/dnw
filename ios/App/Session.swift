@@ -21,6 +21,7 @@ final class Session {
     /// El dibujo que hay que mostrar, porque tocaron su aviso o su widget.
     var shown: UUID?
 
+    @ObservationIgnored let lock = Lock()
     @ObservationIgnored private var phone: Phone?
     @ObservationIgnored private var alertToken: Data?
 
@@ -40,6 +41,14 @@ final class Session {
 
     /// Para entrar con un código en un teléfono que quedó afuera.
     func leave() { state = .outside }
+
+    func deleteAccount() async throws {
+        guard case .inside(let space) = state else { return }
+        try await space.deleteAccount()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        WidgetCenter.shared.reloadAllTimelines()
+        state = .outside
+    }
 
     private func enter(_ ask: (Phone) async throws -> Space) async throws {
         guard let phone else { throw CocoaError(.fileNoSuchFile) }
