@@ -6,11 +6,14 @@ import XCTest
 
 /// Recorre la app como la usaría una persona. A la otra la maneja esta prueba, con el mismo CoreKit que usa la app, contra el
 /// servidor que levanta scripts/mac-server.sh. En el camino guarda capturas.
+/// Van en orden alfabético y comparten el espacio que arma la primera.
 @MainActor
 final class FirstPhaseTests: XCTestCase {
     private lazy var app = XCUIApplication()
     private let settings = ["-AppleLanguages", "(es-AR)", "-AppleLocale", "es_AR", "-still", "YES"]
+    private static var partner: Space?
     private static var stumbles = 0
+    private static var remarks: [String] = []
 
     func testADrawingGoesAndAnotherComesBack() async throws {
         app.launchArguments = settings
@@ -19,39 +22,41 @@ final class FirstPhaseTests: XCTestCase {
         // Ana crea el espacio.
         appears(app.buttons["Crear nuestro espacio"], within: 60)
         try await Task.sleep(for: .seconds(2))  // el corazón se une
-        capture("01-bienvenida")
-        app.buttons["Crear nuestro espacio"].tap()
+        inspect("01-bienvenida")
+        tap("Crear nuestro espacio")
         let name = app.textFields["nombre"]
-        appears(name)
-        name.tap()
-        name.typeText("Ana")
+        if appears(name) {
+            name.tap()
+            name.typeText("Ana")
+        }
         capture("02-nombre")
-        app.buttons["Seguir"].tap()
+        tap("Seguir")
 
         let face = canvas("Lienzo para dibujar tu cara")
         dot(face, 0.38, 0.42)
         dot(face, 0.62, 0.42)
         drag(face, (0.35, 0.62), (0.65, 0.62))
         drag(face, (0.2, 0.3), (0.8, 0.25))
-        capture("03-dibujate")
-        app.buttons["Seguir"].tap()
+        inspect("03-dibujate")
+        tap("Seguir")
         tap("Poner la fecha")
         capture("04-juntos")
-        app.buttons["Seguir"].tap()
+        tap("Seguir")
         appears(app.buttons["Ya la guardé"], within: 10)
-        capture("05-llave")
-        app.buttons["Ya la guardé"].tap()
+        inspect("05-llave")
+        tap("Ya la guardé")
         appears(app.buttons["Ahora no"])
         capture("06-avisos")
-        app.buttons["Ahora no"].tap()
+        tap("Ahora no")
 
         // Beto entra con el código que se ve en la pantalla.
         let shown = app.descendants(matching: .any)["código"]
-        appears(shown)
-        capture("07-codigo")
+        guard appears(shown) else { return }
+        inspect("07-codigo")
         let code = try XCTUnwrap(Code(.invitation, typed: shown.label), "No se entiende el código: \(shown.label)")
         let phone = try partnerPhone()
         let beto = try await Space.join(with: code, on: phone)
+        Self.partner = beto
         let betoFace = try Artwork.faces[1].data()
         try await beto.save(Profile(name: "Beto", color: "#ffc46b", face: betoFace, birthday: Day(year: 1999, month: 3, day: 1), timeZone: "Asia/Tokyo"))
         appears(app.staticTexts["Ya están los dos"], within: 20)
@@ -62,7 +67,7 @@ final class FirstPhaseTests: XCTestCase {
         capture("09-inicio-vacio")
 
         // Ana dibuja y lo manda.
-        app.buttons["Dibujar"].firstMatch.tap()
+        tap("Dibujar")
         let paper = canvas("Lienzo para dibujar")
         drag(paper, (0.15, 0.2), (0.45, 0.35))
         drag(paper, (0.45, 0.35), (0.2, 0.5))
@@ -75,9 +80,14 @@ final class FirstPhaseTests: XCTestCase {
         tap("Sticker 2")
         capture("10-sticker")
         tap("Agregar un texto")
-        app.textFields["texto"].typeText("hola\n")
+        let text = app.textFields["texto"]
+        if appears(text, within: 10) {
+            // El teclado tiene que aparecer solo.
+            if !appears(app.keyboards.firstMatch, within: 5) { text.tap() }
+            text.typeText("hola\n")
+        }
         try await Task.sleep(for: .seconds(1))
-        capture("11-dibujo")
+        inspect("11-dibujo")
         tap("Enviar")
         appears(app.buttons["Ver cómo se dibujó"], within: 20)
         try await Task.sleep(for: .seconds(2))
@@ -85,12 +95,13 @@ final class FirstPhaseTests: XCTestCase {
 
         // Beto lo recibe entero, y su widget lo muestra.
         try await wait("el dibujo no llegó") { await beto.sync(); return beto.drawings.first?.isPending == false }
-        let received = try await Artwork(data: beto.document(of: beto.drawings[0]))
+        let arrived = try XCTUnwrap(beto.drawings.first)
+        let received = try await Artwork(data: beto.document(of: arrived))
         XCTAssertEqual(received.strokes.map(\.brush), [.marker, .marker, .highlighter, .eraser])
         XCTAssertEqual(received.elements.count, 6)
         let widget = Showcase(phone)
         _ = try await widget.refresh()
-        XCTAssertEqual(widget.item?.drawing, beto.drawings[0].id)
+        XCTAssertEqual(widget.item?.drawing, arrived.id)
         XCTAssertEqual(widget.partner?.name, "Ana")
         try renderWidgets(of: widget)
 
@@ -102,22 +113,21 @@ final class FirstPhaseTests: XCTestCase {
         app.activate()
         appears(app.buttons["Me gusta"])
         try await Task.sleep(for: .seconds(2))
-        capture("13-inicio")
-        app.buttons["Me gusta"].tap()
+        inspect("13-inicio")
+        try checkTheirClock()
+        tap("Me gusta")
         try await wait("el me gusta no llegó") { await beto.sync(); return beto.drawings.first?.loved == true }
-        app.buttons["Ver cómo se dibujó"].tap()
+        tap("Ver cómo se dibujó")
         try await Task.sleep(for: .seconds(0.9))
         capture("14-repeticion")
         app.swipeUp()
         capture("15-album")
-        app.buttons["Nosotros"].tap()
-        capture("16-nosotros")
-        app.buttons["Inicio"].tap()
+        tap("Nosotros")
+        inspect("16-nosotros")
+        tap("Inicio")
         try await drawTogether(with: beto)
         try await answerAHalf(of: beto)
         try await startAHalf(for: beto)
-
-        placeWidget()
 
         // Al volver a abrirla sigue adentro: la sesión quedó en el llavero. De paso, oscura y con la letra más grande.
         app.terminate()
@@ -125,8 +135,8 @@ final class FirstPhaseTests: XCTestCase {
         app.launch()
         appears(app.buttons["Me gusta"])
         try await Task.sleep(for: .seconds(2))
-        capture("18-inicio-oscuro")
-        app.buttons["Dibujar"].firstMatch.tap()
+        inspect("18-inicio-oscuro")
+        tap("Dibujar")
         _ = canvas("Lienzo para dibujar")
         capture("19-dibujar-oscuro")
         app.terminate()
@@ -134,27 +144,29 @@ final class FirstPhaseTests: XCTestCase {
         app.launch()
         appears(app.buttons["Nosotros"])
         try await Task.sleep(for: .seconds(2))
-        capture("20-inicio-letra-grande")
-        app.buttons["Dibujar"].firstMatch.tap()
+        inspect("20-inicio-letra-grande")
+        tap("Dibujar")
         _ = canvas("Lienzo para dibujar")
         capture("21-dibujar-letra-grande")
         XCUIDevice.shared.appearance = .light
-
-        // Se lleva una copia de todo y borra su cuenta. A Beto le queda lo suyo.
         app.terminate()
+    }
+
+    /// Se lleva una copia de todo y borra su cuenta. A la otra persona le queda lo suyo.
+    func testYourDataLeavesWithYou() async throws {
         app.launchArguments = settings
         app.launch()
         tap("Nosotros")
-        let copy = app.buttons["Preparar la copia"]
-        reach(copy)
+        reach(app.buttons["Preparar la copia"])
         capture("22-privacidad")
-        copy.tap()
+        tap("Preparar la copia")
         appears(app.buttons["Guardar la copia"])
         reach(app.buttons["Borrar todo lo mío"])
         capture("23-copia-y-borrar")
-        app.buttons["Borrar todo lo mío"].tap()
+        tap("Borrar todo lo mío")
         tap("Borrar para siempre")
         appears(app.buttons["Crear nuestro espacio"], within: 20)
+        guard let beto = Self.partner else { return }
         await beto.sync()
         XCTAssertNil(beto.partner)
         XCTAssertFalse(beto.drawings.isEmpty)
@@ -165,7 +177,7 @@ final class FirstPhaseTests: XCTestCase {
     private func drawTogether(with beto: Space) async throws {
         reach(app.buttons["Dibujar juntos"])
         capture("27-de-a-dos")
-        app.buttons["Dibujar juntos"].tap()
+        tap("Dibujar juntos")
         let paper = canvas("Lienzo para dibujar")
         appears(app.staticTexts["Esperando a Beto. Le mandamos un aviso."], within: 15)
         capture("28-juntos-esperando")
@@ -205,19 +217,19 @@ final class FirstPhaseTests: XCTestCase {
         appears(app.buttons["Hacer mi mitad"])
         try await Task.sleep(for: .seconds(2))
         capture("31-falta-mi-mitad")
-        app.buttons["Hacer mi mitad"].tap()
+        tap("Hacer mi mitad")
         drag(canvas("Lienzo para dibujar"), (0.9, 0.3), (0.2, 0.3))
         capture("32-mi-mitad")
         tap("Enviar")
         let uncover = app.buttons["Destapar la mitad de Beto"]
         appears(uncover, within: 20)
         capture("33-tapada")
-        uncover.tap()
+        tap("Destapar la mitad de Beto")
         leaves(uncover, within: 5)
         try await Task.sleep(for: .seconds(1.5))
         capture("34-destapada")
         try await wait("el dibujo entero no llegó") { await beto.sync(); return beto.drawings.first?.author != beto.me.id }
-        let whole = try await Artwork(data: beto.document(of: beto.drawings[0]))
+        let whole = try await Artwork(data: beto.document(of: XCTUnwrap(beto.drawings.first)))
         XCTAssertEqual(Set(whole.authors).count, 2)
         XCTAssertFalse(whole.isWaiting)
     }
@@ -226,12 +238,12 @@ final class FirstPhaseTests: XCTestCase {
     private func startAHalf(for beto: Space) async throws {
         let before = beto.drawings.count
         reach(app.buttons["Mitad y mitad"])
-        app.buttons["Mitad y mitad"].tap()
+        tap("Mitad y mitad")
         drag(canvas("Lienzo para dibujar"), (0.1, 0.5), (0.8, 0.6))
         capture("35-empiezo-yo")
         tap("Enviar")
         try await wait("la mitad no llegó") { await beto.sync(); return beto.drawings.count > before }
-        let first = beto.drawings[0]
+        let first = try XCTUnwrap(beto.drawings.first)
         let left = try await Artwork(data: beto.document(of: first))
         XCTAssertTrue(left.isWaiting)
 
@@ -258,7 +270,7 @@ final class FirstPhaseTests: XCTestCase {
         }
         let unlock = app.buttons["Desbloquear"]
         appears(unlock, within: 10)
-        capture("25-bloqueada")
+        inspect("25-bloqueada")
         showFace()
         leaves(unlock, within: 10)
         capture("26-desbloqueada")
@@ -268,6 +280,9 @@ final class FirstPhaseTests: XCTestCase {
         showFace()
         leaves(unlock, within: 10)
     }
+
+    /// Lo que se ve sin abrir la app.
+    func testTheWidgetGoesOnTheHomeScreen() async throws { placeWidget() }
 
     private func showFace() {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("com.apple.BiometricKit_Sim.pearl.match" as CFString), nil, nil, true)
@@ -290,8 +305,11 @@ final class FirstPhaseTests: XCTestCase {
 
     // MARK: Manos
 
-    private func appears(_ element: XCUIElement, within seconds: TimeInterval = 30) {
-        if !element.waitForExistence(timeout: seconds) { stumble("No aparece \(element)") }
+    @discardableResult
+    private func appears(_ element: XCUIElement, within seconds: TimeInterval = 30) -> Bool {
+        if element.waitForExistence(timeout: seconds) { return true }
+        stumble("No aparece \(element)")
+        return false
     }
 
     private func leaves(_ element: XCUIElement, within seconds: TimeInterval) {
@@ -306,10 +324,10 @@ final class FirstPhaseTests: XCTestCase {
         XCTFail(problem)
     }
 
+    /// Tocar algo que no está corta la prueba entera: primero se mira.
     private func tap(_ label: String) {
         let button = app.buttons[label].firstMatch
-        appears(button, within: 15)
-        button.tap()
+        if appears(button, within: 15) { button.tap() }
     }
 
     /// Baja por la pantalla hasta que se pueda tocar.
@@ -325,17 +343,40 @@ final class FirstPhaseTests: XCTestCase {
     }
 
     private func drag(_ canvas: XCUIElement, _ from: (Double, Double), _ to: (Double, Double)) {
+        guard canvas.exists else { return }
         canvas.coordinate(withNormalizedOffset: CGVector(dx: from.0, dy: from.1))
             .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: to.0, dy: to.1)))
     }
 
     private func dot(_ canvas: XCUIElement, _ x: Double, _ y: Double) {
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        if canvas.exists { canvas.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap() }
     }
 
     // MARK: Capturas
 
     private func capture(_ name: String) { save(XCUIScreen.main.screenshot().pngRepresentation, "\(name).png") }
+
+    /// La captura, y la revisión de accesibilidad de Apple: nombres, contraste, tamaños y textos cortados. Queda anotada.
+    private func inspect(_ name: String) {
+        capture(name)
+        do {
+            try app.performAccessibilityAudit { issue in
+                Self.remarks.append("\(name) · \(issue.compactDescription) · \(issue.element?.description ?? "sin elemento") · \(issue.detailedDescription)")
+                return true
+            }
+        } catch { Self.remarks.append("\(name) · no se pudo revisar: \(error)") }
+        save(Data(Self.remarks.joined(separator: "\n").utf8), "accesibilidad.txt")
+    }
+
+    /// Beto está en Tokio: su lado del cielo dice la hora de allá.
+    private func checkTheirClock() throws {
+        let style = try Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "es_AR"), timeZone: XCTUnwrap(TimeZone(identifier: "Asia/Tokyo")))
+        let clock = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Beto, '")).firstMatch
+        guard appears(clock, within: 10) else { return }
+        let shown = clock.label
+        // Pudo cambiar el minuto entre que se mostró y que se mira.
+        XCTAssertTrue([0, -60].contains { shown.hasSuffix(Date.now.addingTimeInterval($0).formatted(style)) }, "Su reloj dice \(shown)")
+    }
 
     private func save(_ data: Data, _ file: String) {
         guard let folder = ProcessInfo.processInfo.environment["CAPTURAS"] else { return }

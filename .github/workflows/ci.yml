@@ -52,7 +52,7 @@ jobs:
         run: bash scripts/generate-project.sh
       - if: ${{ !cancelled() }}
         run: bash scripts/simulator.sh "$RUNNER_TEMP/capturas"
-        timeout-minutes: 18  # si se traba, igual quedan las capturas
+        timeout-minutes: 23  # si se traba, igual quedan las capturas
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
