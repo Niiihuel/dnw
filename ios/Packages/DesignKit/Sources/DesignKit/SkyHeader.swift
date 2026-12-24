@@ -39,9 +39,10 @@ public struct SkyHeader: View {
                 SkyArt(left: left, right: right)
                 CoupleView(me: me.profile, partner: partner.profile, distance: distance, presence: presence, layout: .sky)
             }
-            .aspectRatio(390 / 330, contentMode: .fit)
+            .aspectRatio(390 / 330, contentMode: .fill)
         }
-        .frame(height: 232 + topInset, alignment: .bottom)
+        // Lo justo para que el corazón quede debajo de la cámara. Lo que sobra se corta arriba.
+        .frame(height: 258 + topInset, alignment: .bottom)
         .clipped()
         .overlay(alignment: .top) {
             HStack(alignment: .top) {
@@ -50,7 +51,7 @@ public struct SkyHeader: View {
                 Clock(side: partner, date: date, alignment: .trailing).foregroundStyle(right.text).opacity(presence)
             }
             .padding(.horizontal, 22)
-            .padding(.top, topInset)
+            .padding(.top, topInset - 4)
             // Más grande taparía las caras. Con VoiceOver se lee igual.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
@@ -65,10 +66,17 @@ private struct Clock: View {
     var body: some View {
         VStack(alignment: alignment, spacing: 0) {
             side.name.font(.brand(.subheadline, weight: .bold))
-            Text(date, format: Date.FormatStyle(date: .omitted, time: .shortened, timeZone: side.timeZone)).font(.brand(.title2))
+            Text(hour).font(.brand(.title2))
         }
         .lineLimit(1)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Ya formateada: `Text(_:format:)` usa la zona horaria de este teléfono, no la de cada lado. El "a. m." va chico.
+    private var hour: AttributedString {
+        var text = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: side.timeZone).attributedStyle.format(date)
+        for run in text.runs where run.dateField == .amPM { text[run.range].font = .brand(.footnote) }
+        return text
     }
 }
 

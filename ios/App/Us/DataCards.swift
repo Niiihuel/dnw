@@ -43,9 +43,9 @@ struct ExportCard: View {
             if let progress {
                 ProgressView(value: progress) { Text("Preparando la copia…").foregroundStyle(.soft) }.tint(.coral)
             } else if let file {
-                ShareLink(item: file) { Text("Guardar la copia") }.buttonStyle(.plainChunky)
+                ShareLink(item: file) { Text("Guardar la copia") }.buttonStyle(.onCard)
             } else {
-                Button("Preparar la copia", action: prepare).buttonStyle(.plainChunky)
+                Button("Preparar la copia", action: prepare).buttonStyle(.onCard)
             }
             if let problem { Text(problem).font(.footnote).foregroundStyle(.soft) }
         }
@@ -98,7 +98,7 @@ struct DeleteCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Borrar mi cuenta").font(.brand(.headline)).foregroundStyle(.ink)
             Text("Se borran tu perfil y tus dibujos, también del otro teléfono. Lo que hizo la otra persona queda.").foregroundStyle(.soft)
-            Button("Borrar todo lo mío", role: .destructive) { isAsking = true }.buttonStyle(.plainChunky).disabled(isBusy)
+            Button("Borrar todo lo mío", role: .destructive) { isAsking = true }.buttonStyle(.onCard).disabled(isBusy)
             if let problem { Text(problem).font(.footnote).foregroundStyle(.soft) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

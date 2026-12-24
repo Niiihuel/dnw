@@ -72,7 +72,7 @@ struct UsView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(space.partner == nil ? "Falta la otra persona" : "¿Perdió el teléfono y la llave?").font(.brand(.headline)).foregroundStyle(.ink)
             Text("Con un código tuyo entra desde cualquier teléfono y encuentra todo como estaba.").foregroundStyle(.soft)
-            Button("Crear un código") { sheet = .invite }.buttonStyle(.plainChunky)
+            Button("Crear un código") { sheet = .invite }.buttonStyle(.onCard)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .carded()
@@ -100,7 +100,7 @@ private struct ProfileEditor: View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
-                Button { dismiss() } label: { Label { Text("Cerrar") } icon: { IconImage(.close) } }.buttonStyle(IconButtonStyle())
+                Button { dismiss() } label: { IconImage(.close) }.buttonStyle(IconButtonStyle()).accessibilityLabel("Cerrar")
             }
             .padding([.horizontal, .top], 18)
             Group {
@@ -142,7 +142,7 @@ private struct NoticesCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Los avisos están apagados").font(.brand(.headline)).foregroundStyle(.ink)
                     Text("No te vas a enterar cuando te llegue un dibujo.").foregroundStyle(.soft)
-                    Button("Activarlos") { Task { await turnOn() } }.buttonStyle(.plainChunky)
+                    Button("Activarlos") { Task { await turnOn() } }.buttonStyle(.onCard)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .carded()
@@ -176,10 +176,10 @@ private struct RecoveryCard: View {
             Text("Tu llave").font(.brand(.headline)).foregroundStyle(.ink)
             Text("Para volver a entrar si perdés el teléfono.").foregroundStyle(.soft)
             if let code = space.recoveryCode {
-                if isShown { RecoveryCodeCard(code: code) } else { Button("Mostrar mi llave") { isShown = true }.buttonStyle(.plainChunky) }
+                if isShown { RecoveryCodeCard(code: code) } else { Button("Mostrar mi llave") { isShown = true }.buttonStyle(.onCard) }
             } else {
                 // Entró con un código de la otra persona: la llave vieja se perdió con el otro teléfono.
-                Button("Crear una llave nueva", action: renew).buttonStyle(.plainChunky).disabled(isBusy)
+                Button("Crear una llave nueva", action: renew).buttonStyle(.onCard).disabled(isBusy)
             }
             if let problem { Text(problem).font(.footnote).foregroundStyle(.soft) }
         }

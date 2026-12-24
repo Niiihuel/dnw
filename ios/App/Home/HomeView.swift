@@ -45,16 +45,15 @@ private struct BottomBar: View {
         HStack {
             tab(.feed, "Inicio", .home)
             Button(action: draw) { Label { Text("Dibujar") } icon: { IconImage(.brush) } }
-                .buttonStyle(ChunkyButtonStyle(.coral, isWide: false))
-                .offset(y: -12)
+                .buttonStyle(.coral)
+                .fixedSize()
+                .padding(.top, -14)
             tab(.us, "Nosotros", .couple)
         }
         .padding(.horizontal, 18)
         .padding(.top, 6)
-        .background(alignment: .top) {
-            Color.page.ignoresSafeArea()
-            Color.line.frame(height: 2)
-        }
+        .background(alignment: .top) { Color.line.frame(height: 2) }
+        .background { Color.page.ignoresSafeArea() }
         // Tres botones en una fila: la letra más grande no entra, y con dos toques se lee en grande.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -63,7 +62,7 @@ private struct BottomBar: View {
         Button { section = target } label: {
             VStack(spacing: 2) {
                 IconImage(icon)
-                Text(title).font(.brand(.footnote, weight: .bold)).lineLimit(1)
+                Text(title).font(.brand(.footnote, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .foregroundStyle(section == target ? .ink : .soft)
             .frame(maxWidth: .infinity, minHeight: 52)
@@ -82,6 +81,7 @@ private struct FeedView: View {
     @State private var selected: UUID?
     @State private var isInviting = false
     @State private var isShowingAlbum = false
+    @State private var isPastTheSky = false
     /// Lo que se eligió dibujar desde el álbum, que primero se tiene que cerrar.
     @State private var next: Easel.Kind?
 
@@ -115,6 +115,9 @@ private struct FeedView: View {
                     .padding(.bottom, 28)
                 }
                 .ignoresSafeArea(edges: .top)
+                // El desenfoque de arriba hace falta con texto debajo de la hora, no con el cielo.
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 220 } action: { isPastTheSky = $1 }
+                .scrollEdgeEffectHidden(!isPastTheSky, for: .top)
                 .refreshable { await session.refresh() }
                 .onChange(of: session.shown, initial: true) {
                     guard let id = session.shown else { return }
@@ -149,7 +152,7 @@ private struct FeedView: View {
                 me: .init(name: Text("Vos"), profile: space.me.profile, timeZone: .current),
                 partner: .init(name: Text(verbatim: partner?.name ?? "…"), profile: partner, timeZone: partner.flatMap { TimeZone(identifier: $0.timeZone) } ?? .current),
                 // Hasta la fase 2 no se sabe a cuánto están.
-                date: timeline.date, distance: 0.8, presence: partner == nil ? 0.35 : 1, topInset: topInset
+                date: timeline.date, distance: 0.7, presence: partner == nil ? 0.35 : 1, topInset: topInset
             )
         }
     }
@@ -221,9 +224,10 @@ struct DrawingCard: View {
                 Spacer(minLength: 0)
                 if !isWaiting {
                     Button(action: replay) {
-                        if isLoading { ProgressView() } else { Label { Text("Ver cómo se dibujó") } icon: { IconImage(.replay) } }
+                        if isLoading { ProgressView() } else { IconImage(.replay) }
                     }
                     .buttonStyle(IconButtonStyle())
+                    .accessibilityLabel("Ver cómo se dibujó")
                     .disabled(isLoading || isCovered)
                     love
                 }
@@ -251,9 +255,10 @@ struct DrawingCard: View {
                     do { try await space.love(drawing, !drawing.loved) } catch { problem = explanation(of: error) }
                 }
             } label: {
-                Label { Text("Me gusta") } icon: { IconImage(drawing.loved ? .heartFill : .heart) }
+                IconImage(drawing.loved ? .heartFill : .heart)
             }
             .buttonStyle(IconButtonStyle(isOn: drawing.loved, tint: .coral))
+            .accessibilityLabel("Me gusta")
             .accessibilityAddTraits(drawing.loved ? .isSelected : [])
             .sensoryFeedback(.success, trigger: drawing.loved) { _, now in now }
         }
@@ -320,9 +325,9 @@ struct DrawingImage: View {
             case .loading: ProgressView().tint(.deep)
             case .ready(let image): Image(uiImage: image).resizable().scaledToFit()
             case .failed:
-                Button { attempt += 1 } label: { Label { Text("Bajar de nuevo") } icon: { IconImage(.offline) } }
-                    .labelStyle(.iconOnly)
+                Button { attempt += 1 } label: { IconImage(.offline) }
                     .foregroundStyle(.deep.opacity(0.5))
+                    .accessibilityLabel("Bajar de nuevo")
             }
             if space.firstHalf(of: drawing) != nil { Cover(space: space, drawing: drawing) }
         }
@@ -402,7 +407,7 @@ private struct Together: View {
                         problem = nil
                         Task { do { try await agree(on: other) } catch { problem = explanation(of: error) } }
                     }
-                    .buttonStyle(.plainChunky)
+                    .buttonStyle(.onCard)
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.soft) }
                 }
                 .carded()
@@ -457,8 +462,8 @@ private struct FirstDrawing: View {
                 Text("Tocá acá y mandá el primero.").font(.subheadline)
             }
             .foregroundStyle(.deep)
-            .frame(maxWidth: .infinity)
-            .aspectRatio(1.3, contentMode: .fit)
+            .padding(24)
+            .frame(maxWidth: .infinity, minHeight: 260)
             .background(.paper, in: .rect(cornerRadius: 28))
             .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(.line, style: StrokeStyle(lineWidth: 2, dash: [8, 7])) }
         }

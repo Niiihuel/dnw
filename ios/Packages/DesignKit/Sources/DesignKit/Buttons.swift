@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Un botón con cuerpo: se hunde al tocarlo.
 public struct ChunkyButtonStyle: ButtonStyle {
-    public enum Look: Sendable { case coral, sun, plain }
+    /// `onCard` es el liso, para cuando va sobre un recuadro de su mismo color.
+    public enum Look: Sendable { case coral, sun, plain, onCard }
 
     private let look: Look
     private let isWide: Bool
@@ -18,7 +19,7 @@ public struct ChunkyButtonStyle: ButtonStyle {
         configuration.label
             .font(.brand(.headline))
             .multilineTextAlignment(.center)
-            .foregroundStyle(look == .plain ? .ink : .deep)
+            .foregroundStyle(look == .plain || look == .onCard ? .ink : .deep)
             .padding(.horizontal, 22)
             .padding(.vertical, 8)
             .frame(maxWidth: isWide ? .infinity : nil, minHeight: isWide ? 56 : 46)
@@ -37,6 +38,7 @@ public struct ChunkyButtonStyle: ButtonStyle {
         case .coral: .coral
         case .sun: .sun
         case .plain: .card
+        case .onCard: .page
         }
     }
 
@@ -44,12 +46,12 @@ public struct ChunkyButtonStyle: ButtonStyle {
         switch look {
         case .coral: .coralShade
         case .sun: .sunShade
-        case .plain: .line
+        case .plain, .onCard: .line
         }
     }
 }
 
-/// Un botón cuadrado que lleva solo un ícono.
+/// Un botón cuadrado que lleva solo un ícono. El nombre va en el botón, con `accessibilityLabel`: con `Label`, VoiceOver no lo encuentra.
 public struct IconButtonStyle: ButtonStyle {
     private let isOn: Bool
     private let tint: Color
@@ -62,7 +64,6 @@ public struct IconButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .labelStyle(.iconOnly)
             .foregroundStyle(isOn ? .deep : .ink)
             .frame(minWidth: 48, minHeight: 48)
             .background(isOn ? tint : .card, in: .rect(cornerRadius: 16))
@@ -76,4 +77,5 @@ extension ButtonStyle where Self == ChunkyButtonStyle {
     public static var coral: ChunkyButtonStyle { ChunkyButtonStyle(.coral) }
     public static var sun: ChunkyButtonStyle { ChunkyButtonStyle(.sun) }
     public static var plainChunky: ChunkyButtonStyle { ChunkyButtonStyle(.plain) }
+    public static var onCard: ChunkyButtonStyle { ChunkyButtonStyle(.onCard) }
 }

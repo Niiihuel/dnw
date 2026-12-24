@@ -76,15 +76,18 @@ struct InviteView: View {
         case .ready(let code, let end):
             Text("Sirve una sola vez. Vence en \(Text(timerInterval: Date.now...max(end, .now), countsDown: true).bold().monospacedDigit()).")
                 .foregroundStyle(.moonlight)
-            HStack(spacing: 5) {
-                ForEach(Array(code.symbols.enumerated()), id: \.offset) { index, symbol in
-                    Text(verbatim: String(symbol))
-                        .font(.brand(.title))
-                        .minimumScaleFactor(0.4)
-                        .foregroundStyle(.deep)
-                        .frame(maxWidth: .infinity, minHeight: 60)
-                        .background(.white, in: .rect(cornerRadius: 12))
-                        .padding(.trailing, index == 3 ? 8 : 0)
+            HStack(spacing: 13) {
+                ForEach(Array(code.groups.enumerated()), id: \.offset) { _, group in
+                    HStack(spacing: 5) {
+                        ForEach(Array(group.enumerated()), id: \.offset) { _, symbol in
+                            Text(verbatim: String(symbol))
+                                .font(.brand(.title))
+                                .minimumScaleFactor(0.4)
+                                .foregroundStyle(.deep)
+                                .frame(maxWidth: .infinity, minHeight: 60)
+                                .background(.white, in: .rect(cornerRadius: 12))
+                        }
+                    }
                 }
             }
             .accessibilityElement(children: .ignore)

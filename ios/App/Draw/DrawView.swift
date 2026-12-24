@@ -19,7 +19,7 @@ struct DrawView: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack(spacing: 12) {
-                Button { close() } label: { Label { Text("Cerrar") } icon: { IconImage(.close) } }.buttonStyle(IconButtonStyle())
+                Button { close() } label: { IconImage(.close) }.buttonStyle(IconButtonStyle()).accessibilityLabel("Cerrar")
                 title.font(.brand(.title2)).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Button("Enviar", action: send)
@@ -286,19 +286,21 @@ private struct Tools: View {
             Menu {
                 Button("Borrar todo", role: .destructive) { pad.clear() }.disabled(pad.artwork.isEmpty)
             } label: {
-                Label { Text("Deshacer") } icon: { IconImage(.undo) }
+                IconImage(.undo)
             } primaryAction: {
                 pad.undo()
             }
             .menuStyle(.button)
             .buttonStyle(IconButtonStyle())
+            .accessibilityLabel("Deshacer")
             .disabled(!pad.canUndo && pad.artwork.isEmpty)
         }
     }
 
     private func tool(_ tool: Sketchpad.Tool, _ name: LocalizedStringKey, _ icon: Icon) -> some View {
-        Button { pad.pick(tool) } label: { Label { Text(name) } icon: { IconImage(icon) } }
+        Button { pad.pick(tool) } label: { IconImage(icon) }
             .buttonStyle(IconButtonStyle(isOn: pad.tool == tool))
+            .accessibilityLabel(name)
             .accessibilityAddTraits(pad.tool == tool ? .isSelected : [])
     }
 }
@@ -322,17 +324,19 @@ private struct Extras: View {
                     .onSubmit { pad.deselect() }
                     .fieldLook()
                     .accessibilityIdentifier("texto")
-                Button { pad.deselect() } label: { Label { Text("Listo") } icon: { IconImage(.check) } }.buttonStyle(IconButtonStyle(isOn: true))
+                Button { pad.deselect() } label: { IconImage(.check) }.buttonStyle(IconButtonStyle(isOn: true)).accessibilityLabel("Listo")
             } else {
-                Button { isPickingPhoto = true } label: { Label { Text("Agregar una foto") } icon: { IconImage(.photo) } }
+                Button { isPickingPhoto = true } label: { IconImage(.photo) }.accessibilityLabel("Agregar una foto")
                 Button {
                     pad.add(.text(Caption("", color: pad.color, placement: Placement(size: 0.15))))
                     isWriting = true
                 } label: {
-                    Label { Text("Agregar un texto") } icon: { IconImage(.text) }
+                    IconImage(.text)
                 }
-                Button { isShowingStickers.toggle() } label: { Label { Text("Agregar un sticker") } icon: { IconImage(.sticker) } }
+                .accessibilityLabel("Agregar un texto")
+                Button { isShowingStickers.toggle() } label: { IconImage(.sticker) }
                     .buttonStyle(IconButtonStyle(isOn: isShowingStickers))
+                    .accessibilityLabel("Agregar un sticker")
                 Circle().fill(.soft).frame(width: 5).accessibilityHidden(true)
                 Slider(value: $pad.thickness, in: 1...12) { Text("Grosor") }.tint(.coral)
                 Circle().fill(.soft).frame(width: 14).accessibilityHidden(true)

@@ -27,8 +27,9 @@ struct SetupView: View {
         VStack(spacing: 0) {
             if step != .invite {
                 HStack {
-                    Button { back() } label: { Label { Text("Atrás") } icon: { IconImage(.undo) } }
+                    Button { back() } label: { IconImage(.undo) }
                         .buttonStyle(IconButtonStyle())
+                        .accessibilityLabel("Atrás")
                         // Con el perfil ya guardado no hay nada que corregir atrás.
                         .opacity(step == .name || step.rawValue > Step.recovery.rawValue ? 0 : 1)
                         .disabled(step == .name || step.rawValue > Step.recovery.rawValue)
@@ -220,10 +221,9 @@ private struct OptionalDay: View {
             if let day {
                 DatePicker(title, selection: Binding(get: { day.date() }, set: { self.day = Day($0) }), in: ...Date.now, displayedComponents: .date)
                     .labelsHidden()
-                Button { self.day = nil } label: { Label { Text("Quitar la fecha") } icon: { IconImage(.close) } }
-                    .labelStyle(.iconOnly)
+                Button { self.day = nil } label: { IconImage(.close).frame(minWidth: 44, minHeight: 44) }
                     .foregroundStyle(.soft)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel("Quitar la fecha")
             } else {
                 Button("Poner la fecha") { day = start }
                     .font(.brand(.headline))
@@ -245,7 +245,7 @@ struct RecoveryPage: View {
 
     var body: some View {
         Page(title: "Guardá tu llave", detail: "Si perdés el teléfono, con esto volvés a entrar. Nadie más la tiene: ni quien cuida el servidor. También queda en tu llavero de iCloud.") {
-            RecoveryCodeCard(code: code)
+            RecoveryCodeCard(code: code).carded()
         } actions: {
             if let problem { Text(problem).foregroundStyle(.ink).multilineTextAlignment(.center) }
             Button {
@@ -293,11 +293,10 @@ struct RecoveryCodeCard: View {
                 } label: {
                     Label { Text(wasCopied ? "Copiada" : "Copiar") } icon: { IconImage(wasCopied ? .check : .copy) }
                 }
-                .buttonStyle(ChunkyButtonStyle(.plain))
-                ShareLink(item: text) { Label { Text("Guardar") } icon: { IconImage(.share) } }.buttonStyle(ChunkyButtonStyle(.plain))
+                .buttonStyle(.onCard)
+                ShareLink(item: text) { Label { Text("Guardar") } icon: { IconImage(.share) } }.buttonStyle(.onCard)
             }
         }
-        .carded()
     }
 }
 
