@@ -29,9 +29,13 @@ La app se compila en cada push mientras el repo es público. Con el repo privado
 
 ## Qué ve el servidor
 
-Los nombres, las caras, las fechas y los dibujos se cifran en el teléfono con una clave que el servidor no tiene. Lo que sí sabe: que hay dos personas, cuándo se manda cada dibujo, cuánto pesa y si gustó.
+Los nombres, las caras, las fechas y los dibujos se cifran en el teléfono con una clave que el servidor no tiene. Lo que sí sabe: que hay dos personas, cuándo se manda cada dibujo, cuánto pesa, si gustó y cuándo están los dos en la hoja compartida. Lo que se dibuja ahí pasa de un teléfono al otro, cifrado, y no se guarda.
+
+En "Mitad y mitad", el lado que todavía no se puede ver lo tapa la app, no el servidor.
 
 La clave pasa de un teléfono al otro envuelta con el código de 8 símbolos, que vence a los 10 minutos y se usa una sola vez. Para volver a entrar hay una llave de 24 símbolos, que cada uno guarda.
+
+Borrar la cuenta saca el perfil y los dibujos de esa persona del servidor y del otro teléfono. En las copias de seguridad quedan hasta 30 días, cifrados.
 
 ## Puesta en marcha
 

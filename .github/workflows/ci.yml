@@ -43,6 +43,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/simulator.sh  # arranca mientras corre lo demás
       - run: bash scripts/mac-server.sh
       # Con el cifrado y la pintura de Apple, que en Linux son otros. Conseguir una Mac puede tardar: si algo falla, igual se prueba el resto.
       - if: ${{ !cancelled() }}
