@@ -9,28 +9,20 @@ import XCTest
 @MainActor
 final class FirstPhaseTests: XCTestCase {
     private lazy var app = XCUIApplication()
-    private let spanish = ["-AppleLanguages", "(es-AR)", "-AppleLocale", "es_AR"]
-
-    override func setUp() async throws { continueAfterFailure = false }
-
-    /// Conseguir una Mac tarda: si algo falla, que quede dicho qué había en la pantalla.
-    override func tearDown() async throws {
-        guard let run = testRun, !run.hasSucceeded else { return }
-        capture("fallo-\(run.test.name.filter(\.isLetter))")
-        print(app.debugDescription)
-    }
+    private let settings = ["-AppleLanguages", "(es-AR)", "-AppleLocale", "es_AR", "-still", "YES"]
+    private static var stumbles = 0
 
     func testADrawingGoesAndAnotherComesBack() async throws {
-        app.launchArguments = spanish
+        app.launchArguments = settings
         app.launch()
 
         // Ana crea el espacio.
-        XCTAssertTrue(app.buttons["Crear nuestro espacio"].waitForExistence(timeout: 60))
+        appears(app.buttons["Crear nuestro espacio"], within: 60)
         try await Task.sleep(for: .seconds(2))  // el corazón se une
         capture("01-bienvenida")
         app.buttons["Crear nuestro espacio"].tap()
         let name = app.textFields["nombre"]
-        XCTAssertTrue(name.waitForExistence(timeout: 30))
+        appears(name)
         name.tap()
         name.typeText("Ana")
         capture("02-nombre")
@@ -46,27 +38,27 @@ final class FirstPhaseTests: XCTestCase {
         tap("Poner la fecha")
         capture("04-juntos")
         app.buttons["Seguir"].tap()
-        XCTAssertTrue(app.buttons["Ya la guardé"].waitForExistence(timeout: 10))
+        appears(app.buttons["Ya la guardé"], within: 10)
         capture("05-llave")
         app.buttons["Ya la guardé"].tap()
-        XCTAssertTrue(app.buttons["Ahora no"].waitForExistence(timeout: 30))
+        appears(app.buttons["Ahora no"])
         capture("06-avisos")
         app.buttons["Ahora no"].tap()
 
         // Beto entra con el código que se ve en la pantalla.
         let shown = app.descendants(matching: .any)["código"]
-        XCTAssertTrue(shown.waitForExistence(timeout: 30))
+        appears(shown)
         capture("07-codigo")
         let code = try XCTUnwrap(Code(.invitation, typed: shown.label), "No se entiende el código: \(shown.label)")
         let phone = try partnerPhone()
         let beto = try await Space.join(with: code, on: phone)
         let betoFace = try Artwork.faces[1].data()
         try await beto.save(Profile(name: "Beto", color: "#ffc46b", face: betoFace, birthday: Day(year: 1999, month: 3, day: 1), timeZone: "Asia/Tokyo"))
-        XCTAssertTrue(app.staticTexts["Ya están los dos"].waitForExistence(timeout: 20))
+        appears(app.staticTexts["Ya están los dos"], within: 20)
         try await Task.sleep(for: .seconds(2))
         capture("08-ya-estan")
         tap("Empezar")
-        XCTAssertTrue(app.staticTexts["Todavía no hay dibujos"].waitForExistence(timeout: 20))
+        appears(app.staticTexts["Todavía no hay dibujos"], within: 20)
         capture("09-inicio-vacio")
 
         // Ana dibuja y lo manda.
@@ -87,7 +79,7 @@ final class FirstPhaseTests: XCTestCase {
         try await Task.sleep(for: .seconds(1))
         capture("11-dibujo")
         tap("Enviar")
-        XCTAssertTrue(app.buttons["Ver cómo se dibujó"].waitForExistence(timeout: 20))
+        appears(app.buttons["Ver cómo se dibujó"], within: 20)
         try await Task.sleep(for: .seconds(2))
         capture("12-mandado")
 
@@ -108,7 +100,7 @@ final class FirstPhaseTests: XCTestCase {
         await beto.sync()
         XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(app.buttons["Me gusta"].waitForExistence(timeout: 30))
+        appears(app.buttons["Me gusta"])
         try await Task.sleep(for: .seconds(2))
         capture("13-inicio")
         app.buttons["Me gusta"].tap()
@@ -131,16 +123,16 @@ final class FirstPhaseTests: XCTestCase {
         app.terminate()
         XCUIDevice.shared.appearance = .dark
         app.launch()
-        XCTAssertTrue(app.buttons["Me gusta"].waitForExistence(timeout: 30))
+        appears(app.buttons["Me gusta"])
         try await Task.sleep(for: .seconds(2))
         capture("18-inicio-oscuro")
         app.buttons["Dibujar"].firstMatch.tap()
         _ = canvas("Lienzo para dibujar")
         capture("19-dibujar-oscuro")
         app.terminate()
-        app.launchArguments = spanish + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments = settings + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        XCTAssertTrue(app.buttons["Nosotros"].waitForExistence(timeout: 30))
+        appears(app.buttons["Nosotros"])
         try await Task.sleep(for: .seconds(2))
         capture("20-inicio-letra-grande")
         app.buttons["Dibujar"].firstMatch.tap()
@@ -150,19 +142,19 @@ final class FirstPhaseTests: XCTestCase {
 
         // Se lleva una copia de todo y borra su cuenta. A Beto le queda lo suyo.
         app.terminate()
-        app.launchArguments = spanish
+        app.launchArguments = settings
         app.launch()
         tap("Nosotros")
         let copy = app.buttons["Preparar la copia"]
         reach(copy)
         capture("22-privacidad")
         copy.tap()
-        XCTAssertTrue(app.buttons["Guardar la copia"].waitForExistence(timeout: 30))
+        appears(app.buttons["Guardar la copia"])
         reach(app.buttons["Borrar todo lo mío"])
         capture("23-copia-y-borrar")
         app.buttons["Borrar todo lo mío"].tap()
         tap("Borrar para siempre")
-        XCTAssertTrue(app.buttons["Crear nuestro espacio"].waitForExistence(timeout: 20))
+        appears(app.buttons["Crear nuestro espacio"], within: 20)
         await beto.sync()
         XCTAssertNil(beto.partner)
         XCTAssertFalse(beto.drawings.isEmpty)
@@ -175,7 +167,7 @@ final class FirstPhaseTests: XCTestCase {
         capture("27-de-a-dos")
         app.buttons["Dibujar juntos"].tap()
         let paper = canvas("Lienzo para dibujar")
-        XCTAssertTrue(app.staticTexts["Esperando a Beto. Le mandamos un aviso."].waitForExistence(timeout: 15))
+        appears(app.staticTexts["Esperando a Beto. Le mandamos un aviso."], within: 15)
         capture("28-juntos-esperando")
 
         let line = beto.live()
@@ -184,7 +176,7 @@ final class FirstPhaseTests: XCTestCase {
         let running = Task { await line.run(changed: { _ in live.start() }, received: { live.receive($0) }) }
         defer { running.cancel() }
         try await wait("Beto no se conecta") { line.state?.partner == true }
-        XCTAssertTrue(app.staticTexts["Beto está acá."].waitForExistence(timeout: 15))
+        appears(app.staticTexts["Beto está acá."], within: 15)
         pad.add(.sticker(Sticker(Sticker.builtIn[0].strokes, placement: Placement(x: 0.7, y: 0.35, size: 0.4))))
         live.flush()
         drag(paper, (0.1, 0.75), (0.6, 0.6))
@@ -195,10 +187,10 @@ final class FirstPhaseTests: XCTestCase {
         let sent = pad.artwork
         try beto.send(document: sent.data(), preview: XCTUnwrap(Painter.preview(of: sent)), id: XCTUnwrap(line.state).canvas)
         await beto.sync()
-        XCTAssertTrue(app.staticTexts["Beto la mandó al álbum. Esta es una hoja nueva."].waitForExistence(timeout: 15))
+        appears(app.staticTexts["Beto la mandó al álbum. Esta es una hoja nueva."], within: 15)
         capture("30-hoja-nueva")
         tap("Cerrar")
-        XCTAssertTrue(app.descendants(matching: .any)["Dibujo de los dos"].firstMatch.waitForExistence(timeout: 15))
+        appears(app.descendants(matching: .any)["Dibujo de los dos"].firstMatch, within: 15)
     }
 
     /// Beto hizo su mitad. Ana hace la otra sin verla, y al mandarla la destapa.
@@ -210,7 +202,7 @@ final class FirstPhaseTests: XCTestCase {
         await beto.sync()
         XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(app.buttons["Hacer mi mitad"].waitForExistence(timeout: 30))
+        appears(app.buttons["Hacer mi mitad"])
         try await Task.sleep(for: .seconds(2))
         capture("31-falta-mi-mitad")
         app.buttons["Hacer mi mitad"].tap()
@@ -218,10 +210,10 @@ final class FirstPhaseTests: XCTestCase {
         capture("32-mi-mitad")
         tap("Enviar")
         let uncover = app.buttons["Destapar la mitad de Beto"]
-        XCTAssertTrue(uncover.waitForExistence(timeout: 20))
+        appears(uncover, within: 20)
         capture("33-tapada")
         uncover.tap()
-        XCTAssertTrue(uncover.waitForNonExistence(timeout: 5))
+        leaves(uncover, within: 5)
         try await Task.sleep(for: .seconds(1.5))
         capture("34-destapada")
         try await wait("el dibujo entero no llegó") { await beto.sync(); return beto.drawings.first?.author != beto.me.id }
@@ -257,7 +249,7 @@ final class FirstPhaseTests: XCTestCase {
 
     /// Con la cara de mentira del simulador, que scripts/simulator.sh deja registrada.
     func testTheLockOpensWithAFace() async throws {
-        app.launchArguments = spanish + ["-\(Privacy.locksKey)", "YES"]
+        app.launchArguments = settings + ["-\(Privacy.locksKey)", "YES"]
         app.launch()
         let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         if permission.waitForExistence(timeout: 8) {
@@ -265,16 +257,16 @@ final class FirstPhaseTests: XCTestCase {
             permission.buttons.allElementsBoundByIndex.last?.tap()
         }
         let unlock = app.buttons["Desbloquear"]
-        XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        appears(unlock, within: 10)
         capture("25-bloqueada")
         showFace()
-        XCTAssertTrue(unlock.waitForNonExistence(timeout: 10))
+        leaves(unlock, within: 10)
         capture("26-desbloqueada")
         XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        appears(unlock, within: 10)
         showFace()
-        XCTAssertTrue(unlock.waitForNonExistence(timeout: 10))
+        leaves(unlock, within: 10)
     }
 
     private func showFace() {
@@ -293,26 +285,42 @@ final class FirstPhaseTests: XCTestCase {
             if await isDone() { return }
             try await Task.sleep(for: .milliseconds(500))
         }
-        XCTFail(problem)
+        stumble(problem)
     }
 
     // MARK: Manos
 
+    private func appears(_ element: XCUIElement, within seconds: TimeInterval = 30) {
+        if !element.waitForExistence(timeout: seconds) { stumble("No aparece \(element)") }
+    }
+
+    private func leaves(_ element: XCUIElement, within seconds: TimeInterval) {
+        if !element.waitForNonExistence(timeout: seconds) { stumble("Sigue estando \(element)") }
+    }
+
+    /// Conseguir una Mac tarda: un tropiezo no corta el recorrido, y de cada uno queda qué había en la pantalla.
+    private func stumble(_ problem: String) {
+        Self.stumbles += 1
+        capture("fallo-\(Self.stumbles)")
+        save(Data("\(problem)\n\(app.debugDescription)".utf8), "fallo-\(Self.stumbles).txt")
+        XCTFail(problem)
+    }
+
     private func tap(_ label: String) {
         let button = app.buttons[label].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 15), "No aparece el botón \(label)")
+        appears(button, within: 15)
         button.tap()
     }
 
     /// Baja por la pantalla hasta que se pueda tocar.
     private func reach(_ element: XCUIElement) {
         for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
-        XCTAssertTrue(element.isHittable, "No se llega a \(element)")
+        if !element.isHittable { stumble("No se llega a \(element)") }
     }
 
     private func canvas(_ label: String) -> XCUIElement {
         let canvas = app.descendants(matching: .any)[label].firstMatch
-        XCTAssertTrue(canvas.waitForExistence(timeout: 15), "No aparece el lienzo")
+        appears(canvas, within: 15)
         return canvas
     }
 
@@ -327,11 +335,11 @@ final class FirstPhaseTests: XCTestCase {
 
     // MARK: Capturas
 
-    private func capture(_ name: String) { save(XCUIScreen.main.screenshot().pngRepresentation, name) }
+    private func capture(_ name: String) { save(XCUIScreen.main.screenshot().pngRepresentation, "\(name).png") }
 
-    private func save(_ png: Data, _ name: String) {
+    private func save(_ data: Data, _ file: String) {
         guard let folder = ProcessInfo.processInfo.environment["CAPTURAS"] else { return }
-        try? png.write(to: URL(filePath: folder).appending(path: "\(name).png"))
+        try? data.write(to: URL(filePath: folder).appending(path: file))
     }
 
     /// Los tres tamaños, como los pinta la extensión.
@@ -346,7 +354,7 @@ final class FirstPhaseTests: XCTestCase {
                 .background(image == nil ? Color.night : Color.paper, in: .rect(cornerRadius: 24))
                 let renderer = ImageRenderer(content: card)
                 renderer.scale = 2
-                if let png = renderer.uiImage?.pngData() { save(png, "widget-\(name)-\(kind)") }
+                if let png = renderer.uiImage?.pngData() { save(png, "widget-\(name)-\(kind).png") }
             }
         }
     }

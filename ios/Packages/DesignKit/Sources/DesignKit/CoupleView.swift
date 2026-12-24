@@ -96,6 +96,8 @@ public struct CoupleView: View, Animatable {
 private struct Trail: View {
     let from, to, bend: CGPoint
     let dot, step: CGFloat
+    /// Las pruebas de pantalla esperan a que no se mueva nada antes de cada toque, y esto no termina nunca: pasan `-still YES`.
+    private static let isStill = UserDefaults.standard.bool(forKey: "still")
     @State private var isMoving = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -106,7 +108,7 @@ private struct Trail: View {
         }
         .stroke(style: StrokeStyle(lineWidth: dot, lineCap: .round, dash: [0.1, step], dashPhase: isMoving ? -(step + 0.1) : 0))
         .animation(reduceMotion ? nil : .linear(duration: 1.3).repeatForever(autoreverses: false), value: isMoving)
-        .onAppear { isMoving = true }
+        .onAppear { isMoving = !Self.isStill }
     }
 }
 

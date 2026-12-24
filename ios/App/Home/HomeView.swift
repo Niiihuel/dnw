@@ -197,7 +197,6 @@ struct DrawingCard: View {
             if isCovered {
                 Button("Destapar la mitad de \(space.partner?.profile?.name ?? "")") { isUncovered = true }
                     .buttonStyle(.coral)
-                    .sensoryFeedback(.success, trigger: isUncovered)
             } else if isWaiting, !isMine, let artwork {
                 Button("Hacer mi mitad") { draw(.right(drawing, artwork)) }.buttonStyle(.coral)
             } else if isWaiting {
@@ -231,6 +230,7 @@ struct DrawingCard: View {
             }
             if let problem { Text(problem).font(.footnote).foregroundStyle(.soft).frame(maxWidth: .infinity, alignment: .leading) }
         }
+        .sensoryFeedback(.success, trigger: isUncovered)
         // Con los trazos se sabe si es de los dos y si falta una mitad. Sin conexión, prueba de nuevo cuando vuelve.
         .task(id: space.connection) { if artwork == nil { artwork = try? await load() } }
     }
